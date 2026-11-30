@@ -29,6 +29,12 @@ subito perdite con TenTrade, e distribuzione mensile degli utili.
   anche tramite file SEPA pain.001) li scalano. Nulla viene cancellato: le correzioni sono
   movimenti di storno/rettifica, e ogni operazione è nel registro.
 
+## Documentazione
+- `docs/INSTALLAZIONE.md` - installazione su un nuovo server, trasloco dei dati, backup e ripristino, problemi comuni
+- `CLAUDE.md` - regole e procedura di reinstallazione per Claude
+- `db/schema.sql` - struttura del database (solo schema, nessun dato)
+- `.env.example`, `deploy/` - modelli di configurazione (segreti, Caddy, cron)
+
 ## Struttura
 - `app/services/calc.py` - calcoli puri (riparto, importi, IBAN), testati al centesimo
 - `app/services/` - clienti/IBRU, distribuzioni, pagamenti, impostazioni e registro
@@ -40,8 +46,11 @@ subito perdite con TenTrade, e distribuzione mensile degli utili.
 cd /opt/ibru
 docker compose up -d --build                       # dopo una modifica al codice
 docker compose exec app python -m app.cli create-admin --email x@y.it --name "Nome"
+docker compose exec app python -m app.cli reset-password --email x@y.it   # password admin dimenticata
 scripts/backup.sh                                  # backup (anche ogni notte alle 02:45)
+scripts/restore.sh backups/<file>.sql.gz --yes     # ripristina un backup (sostituisce tutti i dati)
 scripts/clear-data.sh --yes                        # cancella clienti/distribuzioni/pagamenti (es. dati demo)
+scripts/dump-schema.sh                             # aggiorna db/schema.sql dopo una migrazione
 # test (database separato ibru_test, viene azzerato)
 docker compose run --rm --no-deps -e TEST_DATABASE_URL=postgresql+psycopg://ibru:<pw>@db:5432/ibru_test \
   app python -m pytest -q -p no:cacheprovider tests

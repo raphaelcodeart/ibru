@@ -1,0 +1,2 @@
+# Backup notturno del database IBRU (crontab -e di root). Tiene 30 giorni in /opt/ibru/backups.
+45 2 * * * /opt/ibru/scripts/backup.sh >> /opt/ibru/backups/backup.log 2>&1

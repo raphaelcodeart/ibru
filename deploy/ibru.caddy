@@ -1,0 +1,12 @@
+# IBRU - /opt/ibru (docker compose, app su 127.0.0.1:8601).
+ibruapp.mamify.ai {
+	encode zstd gzip
+	request_body {
+		max_size 10MB
+	}
+	header -Server
+	reverse_proxy 127.0.0.1:8601 {
+		header_up X-Real-IP {remote_host}
+		header_up -X-Forwarded-Host
+	}
+}
