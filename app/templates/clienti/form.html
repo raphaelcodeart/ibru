@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Modifica ' ~ client.code if client else 'Nuovo cliente' }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <h1>{{ 'Modifica ' ~ client.display_name if client else 'Nuovo cliente' }}</h1>
+    <p>{% if client %}{{ client.code }}{% else %}Le IBRU vengono assegnate in base alla perdita: una ogni {{ nominal|euro }}.{% endif %}</p>
+  </div>
+</div>
+{% if error %}<div class="error-box" role="alert" style="margin-bottom:1rem">{{ error }}</div>{% endif %}
+<form method="post" class="stack card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2>Anagrafica</h2>
+  <div class="fields">
+    <label>Nome <input name="first_name" value="{{ form.get('first_name', '') }}"></label>
+    <label>Cognome <input name="last_name" value="{{ form.get('last_name', '') }}"></label>
+    <label>Ragione sociale <span class="hint">se è un'azienda</span><input name="company_name" value="{{ form.get('company_name', '') }}"></label>
+    <label>Codice fiscale / P. IVA <input name="tax_code" value="{{ form.get('tax_code', '') }}"></label>
+    <label>Email <input type="email" name="email" value="{{ form.get('email', '') }}"></label>
+    <label>Telefono <input name="phone" value="{{ form.get('phone', '') }}"></label>
+    <label>IBAN per i pagamenti <input name="iban" value="{{ form.get('iban', '') }}" placeholder="IT.."></label>
+  </div>
+  <h2 style="margin-top:.5rem">TenTrade</h2>
+  <div class="fields">
+    <label>Importo perso su TenTrade (€) <input name="loss" value="{{ form.get('loss', '') }}" inputmode="decimal" placeholder="3.000,00" required></label>
+    <label>Riferimento conto TenTrade <input name="tentrade_ref" value="{{ form.get('tentrade_ref', '') }}"></label>
+  </div>
+  {% if not client %}
+  <label class="check"><input type="checkbox" name="grant" value="1" checked> Assegna subito le IBRU in base alla perdita</label>
+  {% else %}
+  <p class="hint">Cambiare la perdita non cambia le IBRU già assegnate: per farlo usa «Rettifica IBRU» nella scheda del cliente.</p>
+  {% endif %}
+  <label>Note <textarea name="notes">{{ form.get('notes', '') }}</textarea></label>
+  <div class="actions">
+    <button class="btn primary" type="submit">{{ 'Salva modifiche' if client else 'Crea cliente' }}</button>
+    <a class="btn" href="{{ '/clienti/' ~ client.id if client else '/clienti' }}">Annulla</a>
+  </div>
+</form>
+{% endblock %}

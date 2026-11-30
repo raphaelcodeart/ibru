@@ -1,0 +1,146 @@
+{% extends "area/_layout.html" %}
+{% from "area/_charts.html" import bars_svg, line_svg %}
+{% from "_tx.html" import tx_icon, tx_label %}
+{% block title %}La mia area{% endblock %}
+{% block heading %}Ciao {{ client.first_name }}{% endblock %}
+{% block subheading %}Ecco l'andamento delle tue IBRU{% endblock %}
+{% block area %}
+{% if s.units == 0 %}
+<section class="card steps-card">
+  <h2>La tua registrazione è completa</h2>
+  <p class="muted">Stiamo verificando i tuoi dati: appena l'amministratore ti assegna le IBRU, qui vedrai utili e pagamenti.</p>
+  <ol class="steps">
+    <li class="done"><b>Registrazione</b><span>{{ (client.registered_at or client.created_at)|dt }}</span></li>
+    <li class="now"><b>Verifica e assegnazione IBRU</b><span>in corso</span></li>
+    <li><b>Primo accredito</b><span>con la distribuzione mensile successiva</span></li>
+  </ol>
+</section>
+{% endif %}
+
+<section class="area-hero">
+  <span class="aurora a1" aria-hidden="true"></span><span class="aurora a2" aria-hidden="true"></span>
+  <div class="ah-main">
+    <span class="ah-label">Il tuo wallet IBRU</span>
+    <b class="ah-balance">{{ s.balance_cents|euro }}</b>
+    <span class="ah-sub">da ricevere · ricevuto in totale {{ s.received_cents|euro }} · già pagato {{ s.paid_cents|euro }}</span>
+    <div class="ah-actions">
+      <a href="/area/wallet" class="ah-btn primary">Transazioni</a>
+      <a href="/area/estratto" class="ah-btn">Estratto conto</a>
+      <a href="/area/wallet.xlsx" class="ah-btn">Excel</a>
+    </div>
+  </div>
+  <div class="ah-coin" aria-label="{{ s.units }} IBRU">
+    <div class="coin-3d"><div class="coin-face"><img src="/static/logo.jpg" alt=""><i class="coin-shine"></i></div><span class="coin-ring"></span><span class="coin-shadow"></span></div>
+    <b>{{ s.units|num }}</b><span>IBRU</span>
+  </div>
+  <div class="ah-side">
+    <div class="ah-stat"><span>Valore di 1 IBRU</span><b>{{ s.months[-1].unit_value|unitv if s.months else '—' }}</b>
+      {% if s.trend_pct is not none %}<em class="{{ 'up' if s.trend_pct >= 0 else 'down' }}">{{ '▲' if s.trend_pct >= 0 else '▼' }} {{ '%.1f'|format(s.trend_pct|abs) }}% sul mese prima</em>{% elif s.months %}<em>{{ s.months[-1].period|period }}</em>{% endif %}</div>
+    {% if spark['items'] %}
+    <svg class="spark" viewBox="0 0 {{ spark.width }} {{ spark.height }}" preserveAspectRatio="none" role="img" aria-label="I tuoi utili negli ultimi mesi">
+      <defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF2D4D" stop-opacity=".45"/><stop offset="1" stop-color="#FF2D4D" stop-opacity="0"/></linearGradient></defs>
+      <path d="{{ spark.area }}" fill="url(#sg)"/><path d="{{ spark.path }}" class="spark-line"/>
+      {% set lp = spark['items'][-1] %}<circle cx="{{ lp.x }}" cy="{{ lp.y }}" r="4" class="spark-dot"/>
+    </svg>
+    <small class="ah-spark-l">i tuoi utili, ultimi {{ spark['items']|length }} mesi</small>
+    {% else %}<small class="ah-spark-l">Il grafico dei tuoi utili comparirà dopo il primo accredito.</small>{% endif %}
+  </div>
+</section>
+
+{% set months_n = s.my_months|length %}
+{% set avg_c = ((s.received_cents / months_n) if months_n else 0)|int %}
+{% set paid_pct = (s.paid_cents * 100 / s.received_cents) if s.received_cents else 0 %}
+<div class="bento">
+  <section class="card b-chart">
+    <div class="card-head"><h2>I tuoi utili mensili</h2><a href="/area/distribuzioni" class="small">Dettaglio →</a></div>
+    <div class="chips-row">
+      <span class="chip-stat"><small>Totale</small><b>{{ s.received_cents|euro }}</b></span>
+      <span class="chip-stat"><small>Media</small><b>{{ avg_c|euro }}</b></span>
+      <span class="chip-stat hot"><small>Mese migliore</small><b>{{ s.best.amount_cents|euro if s.best else '—' }}</b></span>
+    </div>
+    {{ bars_svg(bars) }}
+  </section>
+
+  <section class="card b-ticket">
+    {% if s.months %}{% set lm = s.months[-1] %}
+    <div class="ticket-top">
+      <span class="t-label">Ultima distribuzione</span>
+      <b class="t-month">{{ lm.period|period }}</b>
+    </div>
+    <div class="ticket-amount">
+      <small>{{ 'A te' if lm.units else '1 IBRU vale' }}</small>
+      <b>{{ lm.amount_cents|euro if lm.units else lm.unit_value|unitv }}</b>
+      {% if lm.units %}<span>{{ lm.units }} IBRU × {{ lm.unit_value|unitv }}</span>{% endif %}
+    </div>
+    <div class="ticket-cut" aria-hidden="true"></div>
+    <div class="ticket-foot">
+      <div><small>Valore 1 IBRU</small><b>{{ lm.unit_value|unitv }}</b>
+        {% if s.trend_pct is not none %}<span class="delta {{ 'up' if s.trend_pct >= 0 else 'down' }}">{{ '▲' if s.trend_pct >= 0 else '▼' }} {{ '%.1f'|format(s.trend_pct|abs) }}%</span>{% endif %}</div>
+      <div><small>Stima prossimo mese</small>
+        {% if s.units %}<b class="glow">{{ s.estimate_cents|euro }}</b>{% else %}<b>—</b>{% endif %}</div>
+    </div>
+    {% else %}
+    <div class="ticket-top"><span class="t-label">Ultima distribuzione</span><b class="t-month">In arrivo</b></div>
+    <p class="muted" style="margin:.5rem 0 0">La prima distribuzione comparirà qui.</p>
+    {% endif %}
+  </section>
+
+  <section class="card b-stats">
+    <h2>Le tue statistiche</h2>
+    <div class="ring-wrap">
+      <svg class="ring" viewBox="0 0 120 120" role="img" aria-label="Pagato {{ '%.0f'|format(paid_pct) }}% di quanto hai ricevuto">
+        <defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF2D4D"/><stop offset="1" stop-color="#B30022"/></linearGradient></defs>
+        <circle cx="60" cy="60" r="50" class="ring-bg"/>
+        <circle cx="60" cy="60" r="50" class="ring-val" stroke="url(#rg)" style="--p:{{ [paid_pct, 100]|min }}"/>
+      </svg>
+      <div class="ring-txt"><b>{{ '%.0f'|format(paid_pct) }}%</b><small>già pagato</small></div>
+    </div>
+    <ul class="stat-list">
+      <li><i class="si si-cal"></i><span>Mesi con accredito</span><b>{{ months_n }}</b></li>
+      <li><i class="si si-avg"></i><span>Media mensile</span><b>{{ avg_c|euro }}</b></li>
+      <li><i class="si si-trend"></i><span>Ultimo mese</span><b>{% if s.trend_pct is not none %}<span class="{{ 'pos' if s.trend_pct >= 0 else 'neg' }}">{{ '%+.1f'|format(s.trend_pct) }}%</span>{% else %}—{% endif %}</b></li>
+    </ul>
+  </section>
+
+  {% set cur = (s.months[-1].unit_value if s.months else 10) %}
+  <section class="card b-calc calc" data-calc data-units="{{ s.units }}">
+    <h2>Calcolatore</h2>
+    <p class="small muted" style="margin:0 0 .6rem">Trascina: se 1 IBRU in un mese valesse…</p>
+    <div class="calc-row">
+      <label class="calc-in"><span class="sr">Valore di 1 IBRU in euro</span><input inputmode="decimal" value="{{ ('%.2f'|format(cur))|replace('.', ',') }}"></label>
+      <span class="calc-eur">€</span>
+    </div>
+    <input type="range" class="calc-range" min="0" max="{{ ((cur * 3)|round(0, 'ceil'))|int or 30 }}" step="0.01" value="{{ cur }}" aria-label="Valore di 1 IBRU">
+    <p style="margin:.8rem 0 0" class="small">con le tue <b>{{ s.units|num }} IBRU</b> riceveresti</p>
+    <div class="calc-out" data-calc-out>—</div>
+    <p class="hint" style="margin:.2rem 0 0">Solo un esempio: il valore reale dipende dall'utile di ogni mese.</p>
+  </section>
+
+  <section class="card b-tx">
+    <div class="card-head"><h2>Ultime transazioni</h2><a href="/area/wallet" class="small">Tutte →</a></div>
+    {% if recent %}
+    <ul class="mini-tx">
+      {% for t in recent[:5] %}
+      <li>{{ tx_icon(t) }}<div class="grow"><b>{{ tx_label(t) }}</b><small>{{ t.at|day }}</small></div>
+        <div class="num">{% if t.amount_cents is not none %}<b class="{{ 'pos' if t.amount_cents > 0 else 'neg' }}">{{ t.amount_cents|euro(sign=True) }}</b>{% else %}<b>{{ '%+d'|format(t.units) }} IBRU</b>{% endif %}</div></li>
+      {% endfor %}
+    </ul>
+    {% else %}<div class="empty">Nessuna transazione ancora.</div>{% endif %}
+  </section>
+
+  <section class="card b-line">
+    <div class="card-head"><h2>Valore di 1 IBRU</h2><span class="small muted">ultimi 12 mesi</span></div>
+    {{ line_svg(line) }}
+  </section>
+
+  <section class="card b-tools">
+    <h2>Strumenti</h2>
+    <div class="tool-tiles">
+      <a href="/area/estratto"><i class="ti ti-doc"></i><b>Estratto conto</b><span>PDF</span></a>
+      <a href="/area/wallet.xlsx"><i class="ti ti-xls"></i><b>Excel</b><span>movimenti</span></a>
+      <a href="/area/wallet"><i class="ti ti-wal"></i><b>Wallet</b><span>saldo</span></a>
+      <a href="/area/profilo"><i class="ti ti-usr"></i><b>Profilo</b><span>IBAN e dati</span></a>
+    </div>
+  </section>
+</div>
+{% endblock %}

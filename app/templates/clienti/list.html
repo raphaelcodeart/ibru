@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Clienti{% endblock %}
+{% block content %}
+<div class="head">
+  <div><p class="eyebrow-sm">Clienti</p><h1>{{ 'In attesa di IBRU' if stato == 'da_assegnare' else 'Clienti' }}</h1><p>{{ total|num }} clienti{% if q %} trovati per «{{ q }}»{% endif %}</p></div>
+  <div class="actions">
+    <a class="btn" href="/clienti/export.xlsx">{{ icon('download') }}Excel</a>
+    <a class="btn" href="/clienti/export.csv">CSV</a>
+    {% if user.role == 'admin' %}
+    <a class="btn" href="/clienti/importa">Importa</a>
+    <a class="btn primary" href="/clienti/nuovo">{{ icon('user-plus') }}Nuovo cliente</a>
+    {% endif %}
+  </div>
+</div>
+<form method="get" class="list-bar">
+  <div class="search inline-search">{{ icon('search') }}<input type="search" name="q" value="{{ q }}" placeholder="Nome, codice, email, codice fiscale…"></div>
+  {% if stato %}<input type="hidden" name="stato" value="{{ stato }}">{% endif %}
+  <button class="btn">Cerca</button>
+  {% if q or stato %}<a class="btn" href="/clienti">Azzera</a>{% endif %}
+  <a class="btn {{ 'primary' if stato == 'da_assegnare' else '' }}" href="/clienti?stato=da_assegnare">Da assegnare <b class="count-inline">{{ pending }}</b></a>
+  <nav class="tabs view-toggle"><a href="?q={{ q|urlencode }}&stato={{ stato }}&vista=righe" {% if vista == 'righe' %}class="active"{% endif %}>Righe</a><a href="?q={{ q|urlencode }}&stato={{ stato }}&vista=tabella" {% if vista == 'tabella' %}class="active"{% endif %}>Tabella</a></nav>
+</form>
+
+{% if rows %}
+{% if vista == 'righe' %}
+<div class="client-rows">
+  {% for c in rows %}
+  {% set u = holdings.get(c.id, 0) %}{% set cr = credited.get(c.id, 0) %}{% set bal = balances.get(c.id, 0) %}
+  <article class="client-row{{ ' off' if not c.active }}{{ ' waiting' if c.can_login and not u and c.active }}">
+    <div class="cr-who">
+      <span class="avatar sm">{{ ((c.first_name[:1] ~ c.last_name[:1]) or c.display_name[:2])|upper }}</span>
+      <div class="cr-name"><a href="/clienti/{{ c.id }}"><b>{{ c.display_name }}</b></a>
+        <small><span class="mono">{{ c.code }}</span>{% if c.email %} · {{ c.email }}{% endif %}</small>
+        <span class="cr-tags">
+          {% if c.can_login and not u and c.active %}<span class="badge BOZZA">da assegnare</span>{% endif %}
+          {% if not c.active %}<span class="badge off">sospeso</span>{% endif %}
+          {% if c.can_login %}<span class="badge ok" title="Ha accesso all'area clienti">area</span>{% endif %}
+          {% if bal > 0 and not c.iban %}<span class="badge err" title="Ha un saldo ma non l'IBAN">no IBAN</span>{% endif %}
+        </span>
+      </div>
+    </div>
+    <div class="mini-cards">
+      <div class="mc mc-ibru"><span>IBRU</span><b>{{ u|num }}</b><small>{{ '%.2f'|format(u * 100 / units_total) if units_total and c.active else '0' }}%</small></div>
+      <div class="mc"><span>Ricevuto</span><b>{{ cr|euro }}</b><small>{{ nd.get(c.id, 0) }} distrib.</small></div>
+      <div class="mc"><span>Pagato</span><b>{{ paid.get(c.id, 0)|euro }}</b></div>
+      <div class="mc mc-wallet{{ ' zero' if not bal }}"><span>Wallet</span><b>{{ bal|euro }}</b></div>
+    </div>
+    <div class="cr-actions">
+      {% if user.role == 'admin' and c.can_login and not u and c.active %}<a class="btn small primary" href="/clienti/{{ c.id }}">Assegna IBRU</a>{% endif %}
+      <a class="btn small" href="/clienti/{{ c.id }}">Scheda</a>
+      <a class="btn small" href="/clienti/{{ c.id }}#transazioni">Transazioni</a>
+      <a class="btn small" href="/clienti/{{ c.id }}#distribuzioni">Distribuzioni</a>
+      <a class="btn small" href="/clienti/{{ c.id }}/estratto">Estratto</a>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="table-wrap">
+<table data-sortable>
+  <thead><tr><th data-sort="text">Codice</th><th data-sort="text">Cliente</th><th class="num" data-sort="num">IBRU</th><th class="num" data-sort="num">Ricevuto</th><th class="num" data-sort="num">Distrib.</th><th class="num" data-sort="num">Pagato</th><th class="num" data-sort="num">Wallet</th><th></th><th></th></tr></thead>
+  <tbody>
+  {% for c in rows %}
+  <tr>
+    <td class="mono" data-v="{{ c.code }}"><a href="/clienti/{{ c.id }}">{{ c.code }}</a></td>
+    <td data-v="{{ c.display_name }}"><a href="/clienti/{{ c.id }}">{{ c.display_name }}</a>{% if c.email %}<div class="small muted">{{ c.email }}</div>{% endif %}</td>
+    <td class="num" data-v="{{ holdings.get(c.id, 0) }}"><span class="ibru">{{ holdings.get(c.id, 0)|num }}</span></td>
+    <td class="num" data-v="{{ credited.get(c.id, 0) }}">{{ credited.get(c.id, 0)|euro }}</td>
+    <td class="num" data-v="{{ nd.get(c.id, 0) }}">{{ nd.get(c.id, 0) }}</td>
+    <td class="num" data-v="{{ paid.get(c.id, 0) }}">{{ paid.get(c.id, 0)|euro }}</td>
+    <td class="num" data-v="{{ balances.get(c.id, 0) }}"><b>{{ balances.get(c.id, 0)|euro }}</b></td>
+    <td>{% if c.can_login and not holdings.get(c.id, 0) and c.active %}<span class="badge BOZZA">da assegnare</span> {% endif %}{% if not c.active %}<span class="badge off">sospeso</span>{% endif %}{% if not c.iban and balances.get(c.id, 0) > 0 %} <span class="badge err">no IBAN</span>{% endif %}</td>
+    <td class="num nowrap"><a class="btn small" href="/clienti/{{ c.id }}">Apri</a> <a class="btn small" href="/clienti/{{ c.id }}#transazioni">Transazioni</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% if pages > 1 %}
+<nav class="pagerx" aria-label="Pagine">
+  <span class="pg-info">Pagina {{ page }} di {{ pages }} · {{ total|num }} clienti</span>
+  <div class="pg-links">
+    {% if page > 1 %}<a class="pg-btn" href="?q={{ q|urlencode }}&stato={{ stato }}&page={{ page - 1 }}">← Precedenti</a>{% else %}<span class="pg-btn off">← Precedenti</span>{% endif %}
+    {% for n in range(1, pages + 1) if n == 1 or n == pages or (n - page)|abs <= 2 %}
+      {% if loop.previtem is defined and n - loop.previtem > 1 %}<span class="pg-gap">…</span>{% endif %}
+      {% if n == page %}<span class="pg-n on">{{ n }}</span>{% else %}<a class="pg-n" href="?q={{ q|urlencode }}&stato={{ stato }}&page={{ n }}">{{ n }}</a>{% endif %}
+    {% endfor %}
+    {% if page < pages %}<a class="pg-btn" href="?q={{ q|urlencode }}&stato={{ stato }}&page={{ page + 1 }}">Successivi →</a>{% else %}<span class="pg-btn off">Successivi →</span>{% endif %}
+  </div>
+</nav>
+{% endif %}
+{% else %}
+<div class="card empty">{% if stato == 'da_assegnare' %}Nessun iscritto in attesa di IBRU.{% elif q %}Nessun cliente trovato.{% else %}Nessun cliente ancora. Aggiungili uno alla volta o importali da un file CSV.{% endif %}</div>
+{% endif %}
+{% endblock %}

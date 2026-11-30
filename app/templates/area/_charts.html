@@ -1,0 +1,31 @@
+{% macro bars_svg(c) -%}
+{% if c.bars %}
+<svg class="chart" viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="I tuoi utili mensili">
+  <defs><linearGradient id="gb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF2D4D"/><stop offset="1" stop-color="#E4002B"/></linearGradient></defs>
+  {% for t in [0.25, 0.5, 0.75] %}<line x1="0" x2="{{ c.width }}" y1="{{ c.base * t }}" y2="{{ c.base * t }}" class="grid"/>{% endfor %}
+  <line x1="0" x2="{{ c.width }}" y1="{{ c.base }}" y2="{{ c.base }}" class="axis"/>
+  {% for b in c.bars %}
+  <g class="bar{{ ' last' if b.top else '' }}"><title>{{ b.m.period|period }}: {{ b.m.amount_cents|euro }}</title>
+    <rect style="animation-delay:{{ loop.index0 * 70 }}ms" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="6" fill="{{ 'url(#gb)' if b.top else '#0B0D12' }}"/>
+    <text x="{{ b.cx }}" y="{{ b.y - 6 }}" class="val">{{ (b.m.amount_cents // 100)|num }}€</text>
+    <text x="{{ b.cx }}" y="{{ c.height - 8 }}" class="lbl">{{ b.m.period.strftime('%m/%y') }}</text></g>
+  {% endfor %}
+</svg>
+{% else %}<div class="empty">I tuoi utili mensili compariranno qui dopo la prima distribuzione.</div>{% endif %}
+{%- endmacro %}
+{% macro line_svg(c) -%}
+{% if c.points %}
+<svg class="chart" viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="Valore di una IBRU nel tempo">
+  <defs><linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E4002B" stop-opacity=".22"/><stop offset="1" stop-color="#E4002B" stop-opacity="0"/></linearGradient></defs>
+  {% for t in [0.25, 0.5, 0.75] %}<line x1="0" x2="{{ c.width }}" y1="{{ c.base * t }}" y2="{{ c.base * t }}" class="grid"/>{% endfor %}
+  <line x1="0" x2="{{ c.width }}" y1="{{ c.base }}" y2="{{ c.base }}" class="axis"/>
+  <path d="{{ c.area }}" fill="url(#gl)"/>
+  <path d="{{ c.path }}" class="line"/>
+  {% for p in c.points %}
+  <g><title>{{ p.m.period|period }}: {{ p.m.unit_value|unitv }} per IBRU</title>
+    <circle cx="{{ p.x }}" cy="{{ p.y }}" r="{{ 5 if loop.last else 3.5 }}" class="dot{{ ' last' if loop.last else '' }}"/>
+    <text x="{{ p.x }}" y="{{ c.height - 8 }}" class="lbl">{{ p.m.period.strftime('%m/%y') }}</text></g>
+  {% endfor %}
+</svg>
+{% else %}<div class="empty">Nessuna distribuzione ancora.</div>{% endif %}
+{%- endmacro %}

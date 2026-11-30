@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_pager.html" import pager %}
+{% block title %}{{ d.period|period }}{% endblock %}
+{% macro delta(v, suffix='%') -%}
+{% if v is not none %}<span class="delta {{ 'up' if v >= 0 else 'down' }}">{{ '▲' if v >= 0 else '▼' }} {{ '%.1f'|format(v|abs) }}{{ suffix }}</span>{% endif %}
+{%- endmacro %}
+{% block content %}
+<div class="head">
+  <div>
+    <p class="eyebrow-sm">Distribuzione</p>
+    <h1>{{ d.period|period }} <span class="badge {{ d.status }} big-badge">{{ d.status.lower() }}</span></h1>
+    <p>{% if d.status == 'BOZZA' %}Anteprima sulle IBRU di oggi: niente è ancora stato accreditato.
+       {% elif d.status == 'CONFERMATA' %}Confermata il {{ d.confirmed_at|dt }}: importi accreditati nei wallet dei clienti.
+       {% else %}Annullata il {{ d.cancelled_at|dt }}: {{ d.cancel_reason }}{% endif %}
+       {% if d.note %}<br><span class="muted">Nota: {{ d.note }}</span>{% endif %}</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="/distribuzioni">← Tutte</a>
+    <button class="btn" type="button" data-print>Stampa report</button>
+    <a class="btn" href="/distribuzioni/{{ d.id }}/export.xlsx">{{ icon('download') }}Excel</a>
+    {% if d.status != 'BOZZA' %}<a class="btn" href="/distribuzioni/{{ d.id }}/export.csv">CSV</a>{% endif %}
+  </div>
+</div>
+
+<div class="formula" aria-label="Calcolo">
+  <div class="term"><span>Utile del mese</span><b>{{ f.profit|euro }}</b>{% if ins.deltas %}{{ delta(ins.deltas.profit) }}{% endif %}</div>
+  <div class="op">+</div>
+  <div class="term"><span>Resto mese prima</span><b>{{ f.carry|euro }}</b></div>
+  <div class="op">=</div>
+  <div class="term"><span>Da distribuire</span><b>{{ f.distributable|euro }}</b></div>
+  <div class="op">÷</div>
+  <div class="term"><span>IBRU totali</span><b>{{ f.units|num }}</b></div>
+  <div class="op">=</div>
+  <div class="term result"><span>Valore di 1 IBRU</span><b>{{ f.unit_value|unitv }}</b>{% if ins.deltas %}{{ delta(ins.deltas.unit_value) }}{% endif %}</div>
+</div>
+
+{% if user.role == 'admin' and d.status == 'BOZZA' %}
+<div class="grid two" style="margin-bottom:1rem">
+  <form method="post" action="/distribuzioni/{{ d.id }}/conferma" class="card stack confirm-card" data-confirm="Confermare la distribuzione di {{ d.period|period }}?" data-confirm-ok="Sì, conferma e accredita"
+    data-confirm-text="Verranno accreditati {{ f.distributed|euro }} nei wallet di {{ ins.beneficiaries }} clienti (1 IBRU = {{ f.unit_value|unitv }}). I clienti lo vedranno subito nella loro area. Dopo la conferma i numeri non si possono più modificare: si può solo annullare con uno storno.">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h2>Conferma e accredita</h2>
+    <p class="small" style="margin:0">Verranno accreditati <b>{{ f.distributed|euro }}</b> nei wallet di <b>{{ ins.beneficiaries }}</b> clienti. Dopo la conferma i numeri non cambiano più.</p>
+    <label>Scrivi CONFERMO per procedere <input name="check" autocomplete="off" required pattern="[Cc][Oo][Nn][Ff][Ee][Rr][Mm][Oo]"></label>
+    <div><button class="btn primary" {% if not lines %}disabled{% endif %}>Conferma distribuzione</button></div>
+  </form>
+  <div class="card stack">
+    <h2>Correggi la bozza</h2>
+    <form method="post" action="/distribuzioni/{{ d.id }}/modifica" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="fields">
+        <label>Utile (€) <input name="profit" value="{{ profit_txt }}" inputmode="decimal" required></label>
+        <label>Nota <input name="note" value="{{ d.note }}"></label>
+      </div>
+      <div class="actions"><button class="btn">Ricalcola</button></div>
+    </form>
+    <form method="post" action="/distribuzioni/{{ d.id }}/elimina" data-confirm="Eliminare la bozza di {{ d.period|period }}?" data-confirm-text="Non è stato accreditato niente: la bozza viene solo cancellata." data-confirm-ok="Sì, elimina">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn danger small">Elimina bozza</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<div class="grid kpis six">
+  <div class="card kpi hero"><img src="/static/logo.jpg" alt="" class="kpi-logo"><div class="label">Beneficiari</div><div class="value big">{{ ins.beneficiaries|num }}</div>
+    <div class="hint">{% if ins.prev %}{{ '%+d'|format(ins.deltas.beneficiaries) }} sul mese prima{% else %}primo mese{% endif %}</div></div>
+  <div class="card kpi green"><div class="label">Distribuito</div><div class="value">{{ f.distributed|euro }}</div><div class="hint">resto {{ f.residual|euro }} al mese dopo</div></div>
+  <div class="card kpi"><div class="label">Importo medio</div><div class="value">{{ ins.avg_cents|euro }}</div><div class="hint">mediana {{ ins.median_cents|euro }}</div></div>
+  <div class="card kpi"><div class="label">Min · Max</div><div class="value small-value">{{ ins.min_cents|euro }} · {{ ins.max_cents|euro }}</div></div>
+  <div class="card kpi"><div class="label">Concentrazione</div><div class="value">{{ '%.0f'|format(ins.top10pct_share) }}%</div><div class="hint">al 10% dei clienti più grandi</div></div>
+  <div class="card kpi"><div class="label">Ancora nei wallet</div><div class="value">{{ ins.still_owed_cents|euro }}</div><div class="hint">dei beneficiari, oggi</div></div>
+</div>
+
+<div class="grid net-grid">
+  <section class="card net-card">
+    <div class="card-head"><h2>La rete dei beneficiari</h2><span class="small muted">grandezza = importo ricevuto · clic per aprire il cliente</span></div>
+    {% if net.nodes %}
+    <svg class="network" viewBox="0 0 {{ net.w }} {{ net.h }}" role="img" aria-label="Rete dei clienti che hanno ricevuto la distribuzione">
+      <defs>
+        <radialGradient id="ncenter" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#FF2D4D"/><stop offset="1" stop-color="#B30022"/></radialGradient>
+        <radialGradient id="nnode" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#2A2F3A"/><stop offset="1" stop-color="#08090C"/></radialGradient>
+      </defs>
+      <circle cx="{{ net.cx }}" cy="{{ net.cy }}" r="{{ net.h * 0.25 }}" class="orbit"/>
+      <circle cx="{{ net.cx }}" cy="{{ net.cy }}" r="{{ net.h * 0.41 }}" class="orbit"/>
+      {% for n in net.nodes %}<line x1="{{ net.cx }}" y1="{{ net.cy }}" x2="{{ n.x }}" y2="{{ n.y }}" class="link{{ ' new' if n.line.is_new and ins.prev else '' }}" stroke-width="{{ n.w }}" style="animation-delay:{{ loop.index0 * 25 }}ms"/>{% endfor %}
+      {% if net.other %}<line x1="{{ net.cx }}" y1="{{ net.cy }}" x2="{{ net.other.x }}" y2="{{ net.other.y }}" class="link" stroke-width="1"/>{% endif %}
+      <g class="center">
+        <circle cx="{{ net.cx }}" cy="{{ net.cy }}" r="54" class="pulse"/>
+        <circle cx="{{ net.cx }}" cy="{{ net.cy }}" r="46" fill="url(#ncenter)"/>
+        <text x="{{ net.cx }}" y="{{ net.cy - 6 }}" class="ct1">{{ d.period.strftime('%m/%Y') }}</text>
+        <text x="{{ net.cx }}" y="{{ net.cy + 13 }}" class="ct2">{{ (f.distributed // 100)|num }} €</text>
+      </g>
+      {% for n in net.nodes %}
+      <a href="/clienti/{{ n.line.client.id }}" class="node{{ ' new' if n.line.is_new and ins.prev else '' }}" style="animation-delay:{{ 200 + loop.index0 * 30 }}ms">
+        <title>#{{ n.line.rank }} {{ n.line.client.display_name }} · {{ n.line.units }} IBRU ({{ '%.2f'|format(n.line.share_pct) }}%) · {{ n.line.amount_cents|euro }}{% if n.line.is_new and ins.prev %} · nuovo beneficiario{% endif %}</title>
+        <circle cx="{{ n.x }}" cy="{{ n.y }}" r="{{ n.r }}" fill="url(#nnode)"/>
+        {% if n.r >= 13 %}<text x="{{ n.x }}" y="{{ n.y + 4 }}" class="ini">{{ n.initials }}</text>{% endif %}
+        {% if n.label %}<text x="{{ n.lx }}" y="{{ n.ly }}" text-anchor="{{ n.anchor }}" class="nl"><tspan class="nm">{{ n.line.client.display_name[:18] }}</tspan><tspan x="{{ n.lx }}" dy="13" class="na">{{ n.line.amount_cents|euro }}</tspan></text>{% endif %}
+      </a>
+      {% endfor %}
+      {% if net.other %}
+      <g class="node other"><title>Altri {{ net.other.count }} clienti: {{ net.other.cents|euro }}</title>
+        <circle cx="{{ net.other.x }}" cy="{{ net.other.y }}" r="20"/><text x="{{ net.other.x }}" y="{{ net.other.y + 4 }}" class="ini">+{{ net.other.count }}</text></g>
+      {% endif %}
+    </svg>
+    <div class="net-legend"><span><i class="lg-node"></i>cliente</span>{% if ins.prev %}<span><i class="lg-new"></i>nuovo beneficiario rispetto a {{ ins.prev.period|period }}</span>{% endif %}<span><i class="lg-link"></i>spessore = % del revenue</span></div>
+    {% else %}<div class="empty">Nessun beneficiario.</div>{% endif %}
+  </section>
+
+  <div class="stack-cards">
+    <section class="card">
+      <h2>Come si divide il 100%</h2>
+      <div class="strip">{% for s in strip %}<a {% if s.href %}href="{{ s.href }}"{% endif %} class="seg c{{ s.i }}" style="width:{{ s.pct }}%" title="{{ s.label }}: {{ s.cents|euro }} ({{ '%.1f'|format(s.pct) }}%)"></a>{% endfor %}</div>
+      <ul class="strip-legend">{% for s in strip %}<li><i class="c{{ s.i }}"></i><span>{{ s.label }}</span><b>{{ '%.1f'|format(s.pct) }}%</b></li>{% endfor %}</ul>
+    </section>
+    <section class="card">
+      <h2>Quanto hanno ricevuto</h2>
+      <div class="histo">{% for b in hist %}<div class="hb" title="{{ b.count }} clienti tra {{ b['from']|euro }} e {{ b.to|euro }}"><em>{{ b.count }}</em><i style="height:{{ [b.pct, 4]|max }}%"></i><small>{{ (b['from'] // 100)|num }}€</small></div>{% endfor %}</div>
+      <p class="hint" style="margin:.5rem 0 0">Numero di clienti per fascia di importo. Indice di Gini {{ '%.2f'|format(ins.gini) }} (0 = tutti uguale, 1 = tutto a uno).</p>
+    </section>
+  </div>
+</div>
+
+<div class="grid charts" style="margin-top:1rem">
+  <section class="card">
+    <h2>Strumenti</h2>
+    <div class="tools">
+      {% if user.role == 'admin' %}<a href="/distribuzioni/nuova?periodo={{ next_period }}&utile={{ profit_txt }}">{{ icon('plus') }}<b>Ripeti il mese dopo</b><span>stesso utile, {{ next_period }}</span></a>{% endif %}
+      <a href="/simulatore?importo={{ profit_txt }}">{{ icon('sim') }}<b>Simula oggi</b><span>stesso utile sulle IBRU attuali</span></a>
+      <a href="/pagamenti">{{ icon('pay') }}<b>Paga i beneficiari</b><span>{{ ins.still_owed_cents|euro }} nei wallet</span></a>
+      <a href="/movimenti?tipo=ACCREDITO">{{ icon('wallet') }}<b>Accrediti</b><span>tutti i movimenti</span></a>
+      <a href="/distribuzioni/{{ d.id }}/export.xlsx">{{ icon('download') }}<b>Esporta Excel</b><span>beneficiari e importi</span></a>
+      <a href="#" data-print>{{ icon('log') }}<b>Report PDF</b><span>stampa o salva</span></a>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Storia</h2>
+    <ul class="life">
+      {% for e in life %}<li class="k-{{ e.kind }}"><b>{{ e.label }}</b><small>{{ e.at|dt }}{% if e.who %} · {{ e.who }}{% endif %}{% if e.detail.get('utile') %} · utile {{ e.detail.utile|euro }}{% endif %}{% if e.detail.get('motivo') %} · {{ e.detail.motivo }}{% endif %}</small></li>
+      {% else %}<li><b>Nessun evento registrato</b></li>{% endfor %}
+    </ul>
+    {% if ins.gone %}<p class="small" style="margin:1rem 0 0"><b>Non più beneficiari</b> rispetto a {{ ins.prev.period|period }}: {% for c in ins.gone %}<a href="/clienti/{{ c.id }}">{{ c.display_name }}</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+  </section>
+</div>
+
+{% if user.role == 'admin' and d.status == 'CONFERMATA' and can_cancel %}
+<details class="box" style="margin-top:1rem">
+  <summary>Annulla questa distribuzione</summary>
+  <form method="post" action="/distribuzioni/{{ d.id }}/annulla" class="stack" data-confirm="Annullare la distribuzione di {{ d.period|period }}?" data-confirm-ok="Sì, annulla e storna" data-confirm-text="Tutti gli accrediti ({{ f.distributed|euro }} a {{ ins.beneficiaries }} clienti) verranno stornati dai wallet. Chi è già stato pagato andrà in negativo.">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p class="small" style="margin:0">Gli accrediti vengono stornati con un movimento contrario (lo storico resta). Se un cliente è già stato pagato, il suo saldo andrà in negativo e verrà compensato dalle distribuzioni successive.</p>
+    <label>Motivo <input name="reason" required data-sum="Motivo"></label>
+    <div><button class="btn danger">Annulla distribuzione</button></div>
+  </form>
+</details>
+{% endif %}
+
+<section class="card" style="margin-top:1rem" id="beneficiari">
+  <div class="card-head">
+    <h2>Beneficiari · {{ ins.beneficiaries }}{% if bq or nuovi %} <span class="small muted">({{ benef.total }} trovati)</span>{% endif %}</h2>
+    <form method="get" action="#beneficiari" class="actions">
+      <input type="search" name="bq" value="{{ bq }}" placeholder="Cerca nome, codice, email…" class="filter-input">
+      {% if ins.prev %}<label class="check small"><input type="checkbox" name="nuovi" value="1" {% if nuovi == '1' %}checked{% endif %}> solo nuovi ({{ ins.new_count }})</label>{% endif %}
+      <button class="btn small">Cerca</button>{% if bq or nuovi %}<a class="btn small" href="?#beneficiari">Azzera</a>{% endif %}
+    </form>
+  </div>
+  <div class="table-wrap flat">
+  <table id="benef" data-sortable>
+    <thead><tr><th data-sort="num">#</th><th data-sort="text">Cliente</th><th class="num" data-sort="num">IBRU</th><th data-sort="num">% revenue</th><th class="num" data-sort="num">Importo</th>
+      {% if ins.prev %}<th class="num" data-sort="num">vs {{ ins.prev.period.strftime('%m/%y') }}</th>{% endif %}<th class="num" data-sort="num">Wallet oggi</th><th></th></tr></thead>
+    <tbody>
+    {% for ln in benef %}
+    <tr data-new="{{ 1 if ln.is_new and ins.prev else 0 }}">
+      <td data-v="{{ ln.rank }}" class="muted">{{ ln.rank }}</td>
+      <td data-v="{{ ln.client.display_name }}"><a href="/clienti/{{ ln.client.id }}">{{ ln.client.display_name }}</a> <span class="mono small muted">{{ ln.client.code }}</span>{% if ln.is_new and ins.prev %} <span class="badge new-badge">nuovo</span>{% endif %}</td>
+      <td class="num" data-v="{{ ln.units }}"><span class="ibru">{{ ln.units|num }}</span></td>
+      <td data-v="{{ ln.share_pct }}"><div class="share"><i style="width:{{ [ln.share_pct * 100 / (ins.lines[0].share_pct or 1), 100]|min }}%"></i></div><span class="small muted">{{ '%.2f'|format(ln.share_pct) }}%</span></td>
+      <td class="num" data-v="{{ ln.amount_cents }}"><b>{{ ln.amount_cents|euro }}</b></td>
+      {% if ins.prev %}<td class="num" data-v="{{ ln.delta_cents if ln.delta_cents is not none else -999999999 }}">{% if ln.delta_cents is not none %}<span class="{{ 'pos' if ln.delta_cents >= 0 else 'neg' }}">{{ ln.delta_cents|euro(sign=True) }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
+      <td class="num" data-v="{{ ln.balance_cents }}">{{ ln.balance_cents|euro }}</td>
+      <td class="num nowrap"><a class="btn small" href="/clienti/{{ ln.client.id }}#transazioni">Wallet</a>{% if user.role == 'admin' and d.status == 'CONFERMATA' %} <a class="btn small ghost-danger" href="/clienti/{{ ln.client.id }}?op=storno&importo={{ '%.2f'|format(ln.amount_cents / 100)|replace('.', ',') }}&motivo={{ ('correzione distribuzione ' ~ (d.period|period))|urlencode }}#operazione">Correggi</a>{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="empty">Nessun cliente con IBRU attive.</td></tr>
+    {% endfor %}
+    </tbody>
+    {% if ins.lines %}<tfoot><tr><td></td><td>Totale</td><td class="num">{{ f.units|num }}</td><td>100%</td><td class="num">{{ f.distributed|euro }}</td>{% if ins.prev %}<td></td>{% endif %}<td></td><td></td></tr></tfoot>{% endif %}
+  </table>
+  </div>
+  {{ pager(benef, 'beneficiari') }}
+</section>
+{% endblock %}

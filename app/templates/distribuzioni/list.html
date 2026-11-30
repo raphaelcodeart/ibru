@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_charts.html" import bars, line %}
+{% from "_icons.html" import icon %}
+{% from "_pager.html" import pager %}
+{% block title %}Distribuzioni{% endblock %}
+{% block content %}
+<div class="head">
+  <div><p class="eyebrow-sm">Utili</p><h1>Distribuzioni mensili</h1><p>Ogni mese l'utile viene diviso tra tutte le IBRU in circolazione.</p></div>
+  <div class="actions"><a class="btn" href="/distribuzioni/export.xlsx">{{ icon('download') }}Excel</a>
+  {% if user.role == 'admin' %}<a class="btn" href="/simulatore">{{ icon('sim') }}Simula prima</a><a class="btn primary" href="/distribuzioni/nuova">{{ icon('plus') }}Nuova distribuzione</a>{% endif %}</div>
+</div>
+
+<section class="card cal-card">
+  <div class="card-head"><h2>Ultimi 12 mesi</h2>
+    <div class="cal-legend"><span><i class="st-confermata"></i>confermata</span><span><i class="st-bozza"></i>bozza</span><span><i class="st-mancante"></i>mancante</span><span><i class="st-corrente"></i>mese in corso</span></div></div>
+  <div class="calendar">
+    {% for m in cal %}
+    {% if m.d %}<a class="month st-{{ m.state }}" href="/distribuzioni/{{ m.d.id }}" title="{{ m.period|period }} · {{ m.state }}">
+      <small>{{ m.period.strftime('%m/%y') }}</small><b>{{ (m.d.distributed_cents // 100)|num if m.state == 'confermata' else (m.d.profit_cents // 100)|num }}€</b><span>{{ m.d.unit_value|unitv }}</span></a>
+    {% elif m.state == 'mancante' and user.role == 'admin' %}<a class="month st-mancante" href="/distribuzioni/nuova?periodo={{ m.period.strftime('%Y-%m') }}" title="{{ m.period|period }}: nessuna distribuzione · clic per crearla">
+      <small>{{ m.period.strftime('%m/%y') }}</small><b>+</b><span>crea</span></a>
+    {% else %}<div class="month st-{{ m.state }}"><small>{{ m.period.strftime('%m/%y') }}</small><b>—</b><span>{{ m.state }}</span></div>{% endif %}
+    {% endfor %}
+  </div>
+</section>
+
+<div class="grid kpis six" style="margin-top:1rem">
+  <div class="card kpi hero"><img src="/static/logo.jpg" alt="" class="kpi-logo"><div class="label">Distribuito in totale</div><div class="value">{{ s.total|euro }}</div><div class="hint">{{ s.months }} mesi confermati</div></div>
+  <div class="card kpi"><div class="label">Utile medio mensile</div><div class="value">{{ s.avg_profit|euro }}</div></div>
+  <div class="card kpi"><div class="label">Mese migliore</div><div class="value">{{ s.best.distributed_cents|euro if s.best else '—' }}</div><div class="hint">{{ s.best.period|period if s.best else '' }}</div></div>
+  <div class="card kpi"><div class="label">Ultimo valore IBRU</div><div class="value">{{ s.last.unit_value|unitv if s.last else '—' }}</div><div class="hint">{{ s.last.period|period if s.last else '' }}</div></div>
+  <div class="card kpi"><div class="label">Resto in attesa</div><div class="value">{{ s.carry|euro }}</div><div class="hint">si aggiunge al prossimo mese</div></div>
+</div>
+
+<div class="grid charts">
+  <section class="card"><div class="card-head"><h2>Utile distribuito</h2></div>{{ bars(sr.distributed, empty='Nessuna distribuzione confermata.', id='d') }}</section>
+  <section class="card"><div class="card-head"><h2>Valore di 1 IBRU</h2></div>{{ line(sr.unit_value, id='v') }}</section>
+</div>
+
+<section class="card" style="margin-top:1rem">
+  <div class="card-head"><h2>Tutte le distribuzioni · {{ rows.total }}</h2></div>
+  {% if rows %}
+  <div class="table-wrap flat">
+  <table id="dists" data-sortable>
+    <thead><tr><th data-sort="text">Mese</th><th data-sort="text">Stato</th><th class="num" data-sort="num">Utile</th><th class="num" data-sort="num">Beneficiari</th><th class="num" data-sort="num">IBRU</th><th class="num" data-sort="num">Valore IBRU</th><th class="num" data-sort="num">vs mese prima</th><th class="num" data-sort="num">Distribuito</th><th class="num" data-sort="num">Resto</th><th></th></tr></thead>
+    <tbody>
+    {% for d in rows %}
+    {% set p = prev_of.get(d.id) %}
+    {% set dv = ((d.unit_value - p.unit_value) * 100 / p.unit_value) if p and p.unit_value else none %}
+    <tr class="{{ 'row-off' if d.status == 'ANNULLATA' else '' }}">
+      <td data-v="{{ d.period.isoformat() }}"><a href="/distribuzioni/{{ d.id }}"><b>{{ d.period|period }}</b></a></td>
+      <td data-v="{{ d.status }}"><span class="badge {{ d.status }}">{{ d.status.lower() }}</span></td>
+      <td class="num" data-v="{{ d.profit_cents }}">{{ d.profit_cents|euro }}</td>
+      <td class="num" data-v="{{ ben.get(d.id, 0) }}">{{ ben.get(d.id, '—') if d.status != 'BOZZA' else '—' }}</td>
+      <td class="num" data-v="{{ d.total_units }}">{{ d.total_units|num }}</td>
+      <td class="num" data-v="{{ d.unit_value }}">{{ d.unit_value|unitv }}</td>
+      <td class="num" data-v="{{ dv if dv is not none else -9999 }}">{% if dv is not none %}<span class="delta {{ 'up' if dv >= 0 else 'down' }}">{{ '▲' if dv >= 0 else '▼' }} {{ '%.1f'|format(dv|abs) }}%</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="num" data-v="{{ d.distributed_cents }}"><b>{{ d.distributed_cents|euro }}</b></td>
+      <td class="num muted" data-v="{{ d.residual_cents }}">{{ d.residual_cents|euro }}</td>
+      <td class="num"><a class="btn small" href="/distribuzioni/{{ d.id }}">Apri</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ pager(rows, 'distribuzioni') }}
+  <p class="small muted" style="margin:.75rem 0 0">Per le bozze i numeri sono un'anteprima: diventano definitivi alla conferma. Clic sulle intestazioni per ordinare.</p>
+  {% else %}
+  <div class="empty">Nessuna distribuzione. Prova prima il <a href="/simulatore">simulatore</a>, poi crea la prima.</div>
+  {% endif %}
+</section>
+{% endblock %}

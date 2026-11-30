@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_charts.html" import bars, line, donut %}
+{% block title %}Statistiche{% endblock %}
+{% block content %}
+<div class="head">
+  <div><p class="eyebrow-sm">Analisi</p><h1>Statistiche</h1><p>L'andamento di IBRU: utili, valore, clienti e pagamenti.</p></div>
+  <div class="actions"><a class="btn" href="/statistiche.xlsx">Esporta Excel</a></div>
+</div>
+
+<div class="grid kpis six">
+  <div class="card kpi hero"><img src="/static/logo.jpg" alt="" class="kpi-logo"><div class="label">IBRU in circolazione</div><div class="value"><span class="ibru">{{ o.units|num }}</span></div><div class="hint">{{ o.holders }} titolari</div></div>
+  <div class="card kpi"><div class="label">Valore 1 IBRU</div><div class="value">{{ o.last.unit_value|unitv if o.last else '—' }}</div>
+    <div class="hint">{% if o.trend is not none %}<span class="delta {{ 'up' if o.trend >= 0 else 'down' }}">{{ '▲' if o.trend >= 0 else '▼' }} {{ '%.1f'|format(o.trend|abs) }}%</span> sul mese prima{% else %}media {{ o.avg_unit_value|unitv }}{% endif %}</div></div>
+  <div class="card kpi"><div class="label">Distribuito in totale</div><div class="value">{{ o.w_earned|euro }}</div><div class="hint">in {{ o.months }} mesi</div></div>
+  <div class="card kpi"><div class="label">Pagato</div><div class="value">{{ o.w_paid|euro }}</div></div>
+  <div class="card kpi green"><div class="label">Da pagare</div><div class="value">{{ o.w_owed|euro }}</div><div class="hint">debito verso i clienti</div></div>
+  <div class="card kpi"><div class="label">Media per titolare</div><div class="value">{{ o.avg_per_holder|euro }}</div><div class="hint">ricevuto finora</div></div>
+</div>
+
+<div class="grid charts">
+  <section class="card"><div class="card-head"><h2>Utile distribuito per mese</h2><span class="small muted">ultimi 12 mesi</span></div>{{ bars(sr.distributed, id='d') }}</section>
+  <section class="card"><div class="card-head"><h2>Valore di 1 IBRU</h2><span class="small muted">ultimi 12 mesi</span></div>{{ line(sr.unit_value, id='v') }}</section>
+  <section class="card"><div class="card-head"><h2>IBRU in circolazione</h2><span class="small muted">fine mese</span></div>{{ line(sr.circulation, id='c') }}</section>
+  <section class="card"><div class="card-head"><h2>Nuovi iscritti</h2><span class="small muted">ultimi 6 mesi · {{ o.regs_30 }} negli ultimi 30 giorni</span></div>{{ bars(sr.registrations, empty='Nessuna registrazione ancora.', id='r') }}</section>
+</div>
+
+<div class="grid charts" style="margin-top:1rem">
+  <section class="card">
+    <div class="card-head"><h2>Principali titolari</h2><span class="small muted">i primi {{ h.top|length }} hanno il {{ '%.1f'|format(h.top_share) }}% delle IBRU</span></div>
+    <div class="table-wrap flat"><table>
+      <thead><tr><th>Cliente</th><th class="num">IBRU</th><th>% revenue</th><th class="num">Wallet</th></tr></thead>
+      <tbody>{% for t in h.top %}
+      <tr><td><a href="/clienti/{{ t.client.id }}">{{ t.client.display_name }}</a></td><td class="num"><span class="ibru">{{ t.units|num }}</span></td>
+        <td><div class="share"><i style="width:{{ [t.pct, 100]|min }}%"></i></div><span class="small muted">{{ '%.1f'|format(t.pct) }}%</span></td><td class="num">{{ t.balance|euro }}</td></tr>
+      {% else %}<tr><td colspan="4" class="empty">Nessuna IBRU assegnata</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Come sono distribuite le IBRU</h2><span class="small muted">clienti per fascia</span></div>
+    {{ donut(h.buckets) }}
+    <div class="mini-facts">
+      <div><span>Clienti</span><b>{{ o.clients }}</b></div>
+      <div><span>Attivi</span><b>{{ o.active }}</b></div>
+      <div><span>Sospesi</span><b>{{ o.suspended }}</b></div>
+      <div><span>In attesa IBRU</span><b>{{ o.pending }}</b></div>
+    </div>
+  </section>
+</div>
+
+<section class="card" style="margin-top:1rem">
+  <div class="card-head"><h2>Pagamenti eseguiti</h2><span class="small muted">ultimi 6 mesi</span></div>
+  {{ bars(sr.payouts, empty='Nessun pagamento ancora.', id='p') }}
+</section>
+{% endblock %}

@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+{% from "_tx.html" import tx_table %}
+{% from "_pager.html" import pager %}
+{% block title %}{{ c.display_name }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <p class="mono muted" style="margin:0">{{ c.code }}{% if not c.active %} · <span class="badge off">sospeso</span>{% endif %}</p>
+    <h1>{{ c.display_name }}</h1>
+  </div>
+  <div class="actions">
+    <a class="btn" href="/clienti/{{ c.id }}/estratto">Estratto conto</a>
+    {% if user.role == 'admin' %}
+    <a class="btn" href="/clienti/{{ c.id }}/modifica">Modifica dati</a>
+    <form method="post" action="/clienti/{{ c.id }}/stato" class="inline" data-confirm="{{ 'Riattivare ' ~ c.display_name ~ '?' if not c.active else 'Sospendere ' ~ c.display_name ~ '?' }}" data-confirm-text="{{ 'Tornerà a ricevere la sua parte dalle prossime distribuzioni.' if not c.active else 'Non riceverà più la sua parte nelle prossime distribuzioni. Saldo e storico restano.' }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn {{ '' if not c.active else 'danger' }}">{{ 'Riattiva' if not c.active else 'Sospendi' }}</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<nav class="quicknav">
+  <a href="#transazioni">Transazioni <b>{{ w.tx|length }}</b></a>
+  <a href="#distribuzioni">Distribuzioni <b>{{ dist_lines.total }}</b></a>
+  {% if pays %}<a href="#pagamenti">Pagamenti <b>{{ pays|length }}</b></a>{% endif %}
+  {% if user.role == 'admin' %}<a href="#operazione" class="accent">Operazione sul wallet</a>{% endif %}
+  <a href="/clienti/{{ c.id }}/movimenti.xlsx">Excel movimenti</a>
+</nav>
+
+{% if user.role == 'admin' and units == 0 and c.active %}
+<section class="card accent" style="margin-bottom:1.25rem">
+  <h2>Assegna IBRU</h2>
+  <p class="small" style="margin-top:0">{% if c.registered_at %}Si è registrato il {{ c.registered_at|dt }} e non ha ancora IBRU.{% else %}Il cliente non ha ancora IBRU.{% endif %}</p>
+  <form method="post" action="/clienti/{{ c.id }}/ibru" class="actions" data-confirm="Assegnare IBRU a {{ c.display_name }}?" data-confirm-ok="Sì, assegna le IBRU"
+    data-confirm-text="Da questo momento il cliente partecipa al revenue sharing: dalla prossima distribuzione riceverà la sua parte di utile in proporzione a queste IBRU.">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="number" name="units" min="1" step="1" required placeholder="quante IBRU" style="max-width:10rem" data-sum="IBRU da assegnare">
+    <input name="reason" value="Assegnazione iniziale" required style="max-width:20rem" data-sum="Motivo">
+    <button class="btn primary">Assegna</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="wallet card">
+  <div class="wallet-head">
+    <div><span class="label">Wallet IBRU</span><b class="wallet-balance">{{ w.balance_cents|euro }}</b><small>saldo da pagare{% if c.iban %} · IBAN {{ c.iban|iban }}{% else %} · <span class="warn-txt">IBAN mancante</span>{% endif %}</small></div>
+    <div class="wallet-units"><span class="label">IBRU</span><b><span class="ibru">{{ w.units|num }}</span></b><small>{{ '%.2f'|format(w.share_pct) }}% del totale</small></div>
+  </div>
+  <div class="wallet-grid">
+    <div><span>Accreditato</span><b>{{ w.credited_cents|euro }}</b></div>
+    <div><span>Stornato</span><b>{{ w.reversed_cents|euro }}</b></div>
+    <div><span>Pagato</span><b>{{ w.paid_cents|euro }}</b></div>
+    <div><span>Rettifiche</span><b>{{ w.adjust_cents|euro(sign=True) }}</b></div>
+    <div><span>Ultimo accredito</span><b>{{ w.last_credit_at|dt or '—' }}</b></div>
+    <div><span>Ultimo pagamento</span><b>{{ w.last_payout_at|dt or '—' }}</b></div>
+  </div>
+</section>
+
+<div class="grid two">
+  <section class="card">
+    <h2>Dati</h2>
+    <dl class="facts">
+      {% if c.company_name %}<dt>Ragione sociale</dt><dd>{{ c.company_name }}</dd>{% endif %}
+      <dt>Nome</dt><dd>{{ c.first_name }} {{ c.last_name }}</dd>
+      <dt>Codice fiscale</dt><dd class="mono">{{ c.tax_code or '—' }}</dd>
+      <dt>Email</dt><dd>{{ c.email or '—' }}</dd>
+      <dt>Telefono</dt><dd>{{ c.phone or '—' }}</dd>
+      <dt>IBAN</dt><dd class="mono">{{ c.iban|iban if c.iban else '—' }}{% if iban_change %}<br><span class="badge BOZZA" title="Prima: {{ iban_change.detail.get('prima') or 'nessuno' }}">cambiato dal cliente il {{ iban_change.created_at|dt }}</span>{% endif %}</dd>
+      <dt>{{ 'Registrato' if c.registered_at else 'Inserito' }}</dt><dd>{{ (c.registered_at or c.created_at)|dt }}</dd>
+      <dt>Area clienti</dt><dd>{% if c.can_login %}attiva{% if c.last_login_at %} · ultimo accesso {{ c.last_login_at|dt }}{% endif %}{% else %}<span class="muted">nessun accesso</span>{% endif %}</dd>
+      {% if c.notes %}<dt>Note</dt><dd style="white-space:pre-line">{{ c.notes }}</dd>{% endif %}
+    </dl>
+  </section>
+
+  <section class="card" id="ibru">
+    <h2>Movimenti IBRU</h2>
+    <table>
+      <thead><tr><th>Data</th><th>Tipo</th><th class="num">IBRU</th></tr></thead>
+      <tbody>
+      {% for a in assign_p %}
+      <tr><td class="small">{{ a.created_at|dt }}</td><td><b class="small">{{ a.kind.lower() }}</b><div class="small muted">{{ a.reason }}</div></td>
+        <td class="num {{ 'pos' if a.units > 0 else 'neg' }}">{{ '%+d'|format(a.units) }}</td></tr>
+      {% else %}
+      <tr><td colspan="3" class="muted">Nessuna IBRU assegnata</td></tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr><td colspan="2">Totale</td><td class="num">{{ units }}</td></tr></tfoot>
+    </table>
+    {{ pager(assign_p, 'movimenti') }}
+  </section>
+</div>
+
+{% if user.role == 'admin' %}
+<div style="margin-top:1rem">
+  <details class="box">
+    <summary>Registra un pagamento</summary>
+    <form method="post" action="/clienti/{{ c.id }}/pagamento" class="stack" data-confirm="Registrare un pagamento a {{ c.display_name }}?" data-confirm-ok="Sì, registra il pagamento"
+      data-confirm-text="L'importo viene scalato dal wallet del cliente. Registralo solo se il bonifico è stato davvero fatto.">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="fields">
+        <label>Importo (€) <span class="hint">saldo disponibile {{ balance|euro }}</span>
+          <input name="amount" data-sum="Importo €" inputmode="decimal" value="{{ '%.2f'|format(balance / 100)|replace('.', ',') if balance > 0 else '' }}" required></label>
+        <label>Data <input type="date" data-sum="Data" name="paid_on" value="{{ today.isoformat() }}" required></label>
+        <label>Metodo <select name="method"><option value="BONIFICO">Bonifico</option><option value="ALTRO">Altro</option></select></label>
+        <label>Riferimento (CRO/TRN) <input name="reference" data-sum="Riferimento"></label>
+      </div>
+      <label>Nota <input name="note"></label>
+      <div><button class="btn primary">Registra pagamento</button></div>
+    </form>
+  </details>
+  {% if c.can_login %}
+  <details class="box">
+    <summary>Reimposta password dell'area clienti</summary>
+    <form method="post" action="/clienti/{{ c.id }}/password" class="actions" data-confirm="Cambiare la password di {{ c.display_name }}?" data-confirm-ok="Sì, imposta la password" data-confirm-text="La vecchia password non funzionerà più: comunica tu la nuova al cliente.">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input name="new" minlength="10" required placeholder="nuova password (min 10 caratteri)" style="max-width:22rem" autocomplete="off">
+      <button class="btn">Imposta</button>
+    </form>
+  </details>
+  {% endif %}
+  <details class="box">
+    <summary>Rettifica IBRU</summary>
+    <form method="post" action="/clienti/{{ c.id }}/ibru" class="stack" data-confirm="Rettificare le IBRU di {{ c.display_name }}?" data-confirm-ok="Sì, registra la rettifica" data-confirm-text="Cambia la sua parte dalle prossime distribuzioni. Le distribuzioni già confermate non cambiano.">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="fields">
+        <label>IBRU da aggiungere (o togliere col segno meno) <input type="number" name="units" step="1" required data-sum="IBRU (+/−)" placeholder="es. 2 oppure -1"></label>
+        <label>Motivo <input name="reason" required placeholder="es. verifica dei dati" data-sum="Motivo"></label>
+      </div>
+      <p class="hint" style="margin:0">Vale dalla prossima distribuzione; quelle già confermate non cambiano.</p>
+      <div><button class="btn primary">Registra rettifica</button></div>
+    </form>
+  </details>
+</div>
+{% endif %}
+
+{% if user.role == 'admin' %}
+<section class="card op-card" id="operazione" style="margin-top:1rem">
+  <div class="card-head"><h2>Operazione sul wallet</h2><span class="small muted">saldo attuale {{ w.balance_cents|euro }}</span></div>
+  <form method="post" action="/movimenti/operazione" class="op-form" data-op-form data-confirm="Operazione sul wallet di {{ c.display_name }}" data-confirm-ok="Sì, registra" data-confirm-text="Viene aggiunto un movimento nel wallet del cliente: resterà nello storico e lo vedrà anche il cliente.">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="cliente" value="{{ c.id }}"><input type="hidden" name="back" value="/clienti/{{ c.id }}#transazioni">
+    <div class="op-types">
+      {% for k, label in ops.items() %}<label class="op-type op-{{ k }}"><input type="radio" name="op" value="{{ k }}" data-sum="Operazione" {% if (pre.op or 'accredito') == k %}checked{% endif %} required><span><b>{{ label.split(' (')[0] }}</b><small>{{ label.split('(')[1][:-1] if '(' in label else '' }}</small></span></label>{% endfor %}
+    </div>
+    <div class="fields">
+      <label>Importo (€) <input name="importo" data-sum="Importo €" value="{{ pre.importo }}" inputmode="decimal" required placeholder="0,00"></label>
+      <label data-only="bonifico">Data bonifico <input type="date" data-sum="Data bonifico" name="data" value="{{ today.isoformat() }}"></label>
+      <label data-only="bonifico">Riferimento (CRO/TRN) <input name="riferimento" data-sum="Riferimento"></label>
+      <label>Motivo <span class="hint">resta nello storico</span><input name="motivo" data-sum="Motivo" value="{{ pre.motivo }}" placeholder="es. accredito di Ottobre calcolato su IBRU sbagliate"></label>
+    </div>
+    <div class="actions"><button class="btn primary">Registra operazione</button><span class="hint">Non si cancella mai nulla: ogni correzione è un nuovo movimento visibile nello storico.</span></div>
+  </form>
+</section>
+{% endif %}
+
+<section class="card" style="margin-top:1rem" id="distribuzioni">
+  <div class="card-head"><h2>Distribuzioni ricevute · {{ dist_lines.total }}</h2><span class="small muted">totale {{ w.credited_cents|euro }}</span></div>
+  {% if dist_lines %}
+  <div class="table-wrap flat"><table>
+    <thead><tr><th>Mese</th><th class="num">IBRU</th><th class="num">Valore 1 IBRU</th><th class="num">Importo</th><th></th></tr></thead>
+    <tbody>{% for line, dist in dist_lines %}
+    <tr><td><b>{{ dist.period|period }}</b></td><td class="num">{{ line.units }}</td><td class="num">{{ dist.unit_value|unitv }}</td><td class="num"><b>{{ line.amount_cents|euro }}</b></td>
+      <td class="num"><a class="btn small" href="/distribuzioni/{{ dist.id }}">Apri distribuzione</a></td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {{ pager(dist_lines, 'distribuzioni') }}
+  {% else %}<div class="empty">Nessuna distribuzione ricevuta.</div>{% endif %}
+</section>
+
+<section class="card" style="margin-top:1rem" id="transazioni">
+  <div class="card-head">
+    <h2>Transazioni del wallet</h2>
+    <div class="actions">
+      <nav class="tabs">{% for k, label in [('', 'Tutte'), ('denaro', 'Denaro'), ('ibru', 'IBRU')] %}<a href="?tipo={{ k }}&pd={{ dist_lines.page }}&pp={{ pays_p.page }}#transazioni" {% if tipo == k %}class="active"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+      <a class="btn small" href="/clienti/{{ c.id }}/movimenti.xlsx">Excel</a>
+      <a class="btn small" href="/clienti/{{ c.id }}/movimenti.csv">CSV</a>
+    </div>
+  </div>
+  {{ tx_table(txs, show_client=False, storno_base=('/clienti/' ~ c.id) if user.role == 'admin' else None) }}
+  {{ pager(txs, 'transazioni') }}
+</section>
+
+{% if pays %}
+<section class="card" style="margin-top:1rem" id="pagamenti">
+  <h2>Pagamenti</h2>
+  <table>
+    <thead><tr><th>Data</th><th>Riferimento</th><th>Stato</th><th class="num">Importo</th><th></th></tr></thead>
+    <tbody>
+    {% for p in pays_p %}
+    <tr><td>{{ p.paid_on|d }}</td><td class="small">{{ p.method.lower() }} {{ p.reference }}<div class="muted mono small">{{ p.iban|iban }}</div></td>
+      <td><span class="badge {{ p.status }}">{{ p.status.lower() }}</span>{% if p.cancel_reason %}<div class="small muted">{{ p.cancel_reason }}</div>{% endif %}</td>
+      <td class="num">{{ p.amount_cents|euro }}</td>
+      <td>{% if user.role == 'admin' and p.status == 'ESEGUITO' %}
+        <form method="post" action="/pagamenti/{{ p.id }}/annulla" class="actions" data-confirm="Annullare questo pagamento?" data-confirm-text="L'importo tornerà nel wallet del cliente come da pagare. Fallo solo se il bonifico non è andato a buon fine." data-confirm-ok="Sì, annulla il pagamento">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input name="reason" placeholder="motivo" required style="width:9rem;padding:.3rem .5rem">
+          <button class="btn small danger">Annulla</button></form>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {{ pager(pays_p, 'pagamenti') }}
+</section>
+{% endif %}
+{% endblock %}

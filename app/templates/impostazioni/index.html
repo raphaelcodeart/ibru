@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Impostazioni{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Impostazioni</h1></div></div>
+<div class="grid two">
+  <form method="post" action="/impostazioni" class="card stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h2>Regole IBRU e pagamenti</h2>
+    <label>Valore nominale di una IBRU (€)
+      <input name="unit_nominal" value="{{ '%.2f'|format(values.unit_nominal_cents|int / 100)|replace('.', ',') }}" inputmode="decimal" {% if user.role != 'admin' %}disabled{% endif %}>
+      <span class="hint">Usato per calcolare le IBRU dei nuovi clienti. {% if locked_nominal %}Cambiarlo non modifica le IBRU già assegnate.{% endif %}</span></label>
+    <label>Pagamento minimo (€)
+      <input name="min_payout" value="{{ '%.2f'|format(values.min_payout_cents|int / 100)|replace('.', ',') }}" inputmode="decimal" {% if user.role != 'admin' %}disabled{% endif %}>
+      <span class="hint">I saldi più bassi restano accumulati fino a raggiungerlo.</span></label>
+    <h2 style="margin-top:.5rem">Dati per il file SEPA</h2>
+    <label>Ragione sociale ordinante <input name="company_name" value="{{ values.company_name }}" {% if user.role != 'admin' %}disabled{% endif %}></label>
+    <div class="fields">
+      <label>IBAN di addebito <input name="company_iban" value="{{ values.company_iban }}" {% if user.role != 'admin' %}disabled{% endif %}></label>
+      <label>BIC <span class="hint">facoltativo</span><input name="company_bic" value="{{ values.company_bic }}" {% if user.role != 'admin' %}disabled{% endif %}></label>
+    </div>
+    <label>Causale bonifico <input name="payment_reason" value="{{ values.payment_reason }}" maxlength="100" {% if user.role != 'admin' %}disabled{% endif %}></label>
+    {% if user.role == 'admin' %}<div><button class="btn primary">Salva</button></div>{% endif %}
+  </form>
+
+  <div>
+    <section class="card">
+      <h2>Utenti</h2>
+      <table>
+        <thead><tr><th>Nome</th><th>Ruolo</th><th></th></tr></thead>
+        <tbody>
+        {% for u in users %}
+        <tr><td>{{ u.name }}<div class="small muted">{{ u.email }}{% if u.last_login_at %} · ultimo accesso {{ u.last_login_at|dt }}{% endif %}</div></td>
+          <td>{{ 'amministratore' if u.role == 'admin' else 'sola lettura' }}{% if not u.active %} <span class="badge off">disattivato</span>{% endif %}</td>
+          <td>{% if user.role == 'admin' and u.id != user.id %}
+            <div class="actions">
+            <form method="post" action="/utenti/{{ u.id }}/reset" data-confirm="Generare una nuova password per {{ u.email }}?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Nuova password</button></form>
+            <form method="post" action="/utenti/{{ u.id }}/stato"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small {{ '' if not u.active else 'danger' }}">{{ 'Riattiva' if not u.active else 'Disattiva' }}</button></form>
+            </div>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% if user.role == 'admin' %}
+      <form method="post" action="/utenti" class="stack" style="margin-top:1rem">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <h3>Aggiungi utente</h3>
+        <div class="fields">
+          <label>Nome <input name="name" required></label>
+          <label>Email <input type="email" name="email" required></label>
+          <label>Ruolo <select name="role"><option value="viewer">Sola lettura</option><option value="admin">Amministratore</option></select></label>
+        </div>
+        <div><button class="btn">Crea utente</button></div>
+      </form>
+      {% endif %}
+    </section>
+    <form method="post" action="/password" class="card stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <h2>La tua password</h2>
+      <label>Password attuale <input type="password" name="current" autocomplete="current-password" required></label>
+      <div class="fields">
+        <label>Nuova password <input type="password" name="new" minlength="10" autocomplete="new-password" required></label>
+        <label>Ripeti <input type="password" name="confirm" minlength="10" autocomplete="new-password" required></label>
+      </div>
+      <div><button class="btn">Cambia password</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}

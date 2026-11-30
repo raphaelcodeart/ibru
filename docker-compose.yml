@@ -1,0 +1,44 @@
+# IBRU: separate from every other app on this server (own database, own network).
+name: ibru
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ibru
+      POSTGRES_USER: ibru
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ibru -d ibru"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 256m
+    security_opt: ["no-new-privileges:true"]
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://ibru:${POSTGRES_PASSWORD}@db:5432/ibru
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8601:8000"   # published only to Caddy on the host
+    mem_limit: 256m
+    # Hardening: nothing in the image can be modified at runtime, no Linux
+    # capabilities, no privilege escalation; only /tmp (uploads) is writable.
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 200
+
+volumes:
+  db_data:

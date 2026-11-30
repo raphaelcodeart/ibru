@@ -1,0 +1,25 @@
+{% extends "area/_layout.html" %}
+{% from "_tx.html" import tx_table %}
+{% from "_pager.html" import pager %}
+{% block title %}Wallet{% endblock %}
+{% block heading %}Il tuo wallet IBRU{% endblock %}
+{% block subheading %}Tutto quello che hai ricevuto, quello che ti è stato pagato e il saldo{% endblock %}
+{% block area %}
+<section class="wallet card">
+  <div class="wallet-head">
+    <div><span class="label">Saldo da ricevere</span><b class="wallet-balance">{{ w.balance_cents|euro }}</b><small>accreditato e non ancora pagato</small></div>
+    <div class="wallet-units"><span class="label">Le tue IBRU</span><b><span class="ibru">{{ w.units|num }}</span></b><small>{% if s.months %}1 IBRU = {{ s.months[-1].unit_value|unitv }}{% endif %}</small></div>
+  </div>
+  <div class="wallet-grid">
+    <div><span>Ricevuto in totale</span><b>{{ w.earned_cents|euro }}</b></div>
+    <div><span>Già pagato</span><b>{{ w.paid_cents|euro }}</b></div>
+    <div><span>Ultimo accredito</span><b>{{ w.last_credit_at|dt or '—' }}</b></div>
+    <div><span>Ultimo pagamento</span><b>{{ w.last_payout_at|dt or '—' }}</b></div>
+  </div>
+</section>
+<section class="card tx-card" style="margin-top:1rem" id="transazioni">
+  <div class="card-head pad-top"><h2>Transazioni</h2><a class="small" href="/area/wallet.xlsx">Scarica Excel</a></div>
+  {{ tx_table(txs, show_client=False, links=False) }}
+  {{ pager(txs, 'transazioni') }}
+</section>
+{% endblock %}

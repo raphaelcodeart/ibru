@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Registrati{% endblock %}
+{% block main_class %}auth{% endblock %}
+{% block scripts %}<script src="/static/auth-bg.js?v=1" defer></script>{% endblock %}
+{% block content %}
+{% include "_auth_intro.html" %}
+<div class="auth-card">
+  <h2>Crea il tuo account</h2>
+  <p class="muted">Entra nel revenue sharing IBRU: dopo la registrazione ti assegneremo le tue IBRU.</p>
+  {% if error %}<div class="error-box" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/registrati" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="fields two">
+      <label>Nome <input name="first_name" value="{{ form.get('first_name', '') }}" autocomplete="given-name" required autofocus></label>
+      <label>Cognome <input name="last_name" value="{{ form.get('last_name', '') }}" autocomplete="family-name" required></label>
+    </div>
+    <label>Email <input type="email" name="email" value="{{ form.get('email', '') }}" autocomplete="email" required></label>
+    <label>Telefono <span class="hint">facoltativo</span><input type="tel" name="phone" value="{{ form.get('phone', '') }}" autocomplete="tel"></label>
+    <div class="fields two">
+      <label>Password <input type="password" name="password" minlength="10" autocomplete="new-password" required placeholder="min. 10 caratteri"></label>
+      <label>Ripeti password <input type="password" name="confirm" minlength="10" autocomplete="new-password" required></label>
+    </div>
+    <div class="hp" aria-hidden="true"><label>Sito web <input name="website" tabindex="-1" autocomplete="off"></label></div>
+    <label class="check"><input type="checkbox" name="privacy" value="1" required> <span>Acconsento al trattamento dei miei dati personali per la gestione del mio revenue sharing IBRU e dei relativi pagamenti</span></label>
+    <button class="btn primary block" type="submit">Registrati</button>
+  </form>
+  <p class="auth-switch">Hai già un account? <a href="/login">Accedi</a></p>
+</div>
+{% endblock %}

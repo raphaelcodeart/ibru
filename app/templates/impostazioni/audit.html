@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Registro{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Registro operazioni</h1><p>Ogni modifica a clienti, IBRU, distribuzioni, pagamenti e impostazioni, con autore e ora.</p></div></div>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Quando</th><th>Chi</th><th>Operazione</th><th>Dettagli</th><th>IP</th></tr></thead>
+  <tbody>
+  {% for a in rows %}
+  <tr>
+    <td class="small" style="white-space:nowrap">{{ a.created_at|dt }}</td>
+    <td class="small">{{ a.user.name if a.user else '—' }}</td>
+    <td><b class="small">{{ a.action }}</b>
+      {% if a.entity == 'client' and a.entity_id %}<a class="small" href="/clienti/{{ a.entity_id }}">cliente</a>{% elif a.entity == 'distribution' and a.entity_id %}<a class="small" href="/distribuzioni/{{ a.entity_id }}">distribuzione</a>{% endif %}</td>
+    <td class="small mono" style="max-width:420px;overflow-wrap:anywhere">{% for k, v in a.detail.items() %}{{ k }}={{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</td>
+    <td class="small muted">{{ a.ip }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="empty">Nessuna operazione</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="pagerx">
+  <span class="pg-info">Pagina {{ page }} · 100 operazioni per pagina</span>
+  <div class="pg-links">
+  {% if page > 1 %}<a class="pg-btn" href="?page={{ page - 1 }}">← Più recenti</a>{% else %}<span class="pg-btn off">← Più recenti</span>{% endif %}
+  <span class="pg-n on">{{ page }}</span>
+  {% if more %}<a class="pg-btn" href="?page={{ page + 1 }}">Meno recenti →</a>{% else %}<span class="pg-btn off">Meno recenti →</span>{% endif %}
+  </div>
+</div>
+{% endblock %}

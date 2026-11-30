@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Importa clienti{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>Importa clienti da CSV</h1><p>Ogni riga diventa un cliente con le IBRU calcolate dalla perdita (una ogni {{ nominal|euro }}).</p></div>
+  <div class="actions"><a class="btn" href="/clienti/modello.csv">Scarica il modello</a></div>
+</div>
+
+{% if rows is none %}
+<form method="post" enctype="multipart/form-data" class="card stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>File CSV (separatore ; oppure ,) <input type="file" name="file" accept=".csv,text/csv" required></label>
+  <p class="hint" style="margin:0">Colonne riconosciute: nome, cognome, ragione_sociale, codice_fiscale, email, telefono, iban, riferimento_tentrade, <b>perdita</b>, note.
+    Obbligatorie: <b>perdita</b> e <b>cognome</b> (o ragione_sociale). Gli importi possono essere scritti come 3.000,00 oppure 3000.
+    I clienti già presenti (stesso codice fiscale o email) vengono saltati.</p>
+  <div><button class="btn primary">Controlla il file</button></div>
+</form>
+{% else %}
+  {% for p in problems %}<div class="error-box" style="margin-bottom:.5rem">{{ p }}</div>{% endfor %}
+  {% if not problems %}
+  <div class="grid kpis">
+    <div class="card kpi green"><div class="label">Da importare</div><div class="value">{{ summary.ok }}</div></div>
+    <div class="card kpi"><div class="label">Saltati</div><div class="value">{{ summary.skip }}</div></div>
+    <div class="card kpi gold"><div class="label">IBRU da assegnare</div><div class="value"><span class="ibru">{{ summary.units|num }}</span></div></div>
+    <div class="card kpi"><div class="label">Perdite totali</div><div class="value">{{ summary.loss|euro }}</div></div>
+  </div>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Riga</th><th>Cliente</th><th>Codice fiscale</th><th class="num">Perdita</th><th class="num">IBRU</th><th>Esito</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr>
+      <td class="muted">{{ r.line }}</td>
+      <td>{{ r.data.company_name or (r.data.last_name ~ ' ' ~ r.data.first_name) }}<div class="small muted">{{ r.data.email }}</div></td>
+      <td class="mono">{{ r.data.tax_code }}</td>
+      <td class="num">{{ r.data.loss_cents|euro }}</td>
+      <td class="num">{% if r.status == 'ok' %}<span class="ibru">{{ r.units }}</span>{% if r.rest_cents %}<div class="small muted">resto {{ r.rest_cents|euro }}</div>{% endif %}{% endif %}</td>
+      <td>{% if r.status == 'ok' %}<span class="badge ok">ok</span>{% else %}<span class="badge err">{{ r.status }}</span> <span class="small">{{ r.message }}</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <form method="post" class="actions" style="margin-top:1rem">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="confirm" value="1">
+    <textarea name="content" hidden>{{ content }}</textarea>
+    {% if summary.ok %}<button class="btn primary">Importa {{ summary.ok }} clienti</button>{% endif %}
+    <a class="btn" href="/clienti/importa">Carica un altro file</a>
+  </form>
+  {% else %}
+  <p><a class="btn" href="/clienti/importa">Riprova</a></p>
+  {% endif %}
+{% endif %}
+{% endblock %}

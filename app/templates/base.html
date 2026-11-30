@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{% block title %}{{ app_name }}{% endblock %} · {{ app_name }}</title>
+<link rel="icon" href="/static/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#08090C">
+<link rel="preload" href="/static/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/source-sans-3-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script src="/static/pre.js?v=1"></script>
+<link rel="stylesheet" href="/static/style.css?v=29">
+<script src="/static/app.js?v=9" defer></script>
+<script src="/static/fx.js?v=2" defer></script>
+{% block scripts %}{% endblock %}
+</head>
+<body>
+{% if user %}
+{% from "_icons.html" import icon %}
+<div class="shell admin">
+  <input type="checkbox" id="side-toggle" class="side-toggle" aria-label="Apri il menu">
+  <aside class="side">
+    <div class="side-head"><a class="brand" href="/"><img class="logo" src="/static/logo.jpg" alt="" width="40" height="40"><span>IBRU<em>Amministrazione</em></span></a>
+    <button class="side-collapse" type="button" data-side-collapse aria-label="Riduci il menu" title="Riduci / espandi il menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button></div>
+    {% if user.role == 'admin' %}
+    <div class="side-quick">
+      <a class="btn primary" href="/simulatore" title="Simula riparto">{{ icon('sim') }}<span class="btn-text">Simula riparto</span></a>
+    </div>
+    {% endif %}
+    {% set groups = [
+      ("", [("/", "Panoramica", "home", 0), ("/statistiche", "Statistiche", "stats", 0)]),
+      ("Clienti", [("/clienti", "Tutti i clienti", "users", 0), ("/clienti?stato=da_assegnare", "Da assegnare", "clock", nav.pending)]),
+      ("Utili", [("/simulatore", "Simulatore", "sim", 0), ("/distribuzioni", "Distribuzioni", "dist", nav.drafts), ("/pagamenti", "Pagamenti", "pay", nav.due), ("/movimenti", "Transazioni Wallet", "wallet", 0)]),
+      ("Sistema", [("/registro", "Registro attività", "log", 0), ("/impostazioni", "Impostazioni", "gear", 0)]),
+    ] %}
+    {% set full = path ~ ('?stato=da_assegnare' if request and request.query_params.get('stato') == 'da_assegnare' else '') %}
+    <nav class="side-nav" aria-label="Menu principale">
+      {% for title, items in groups %}
+      {% if title %}<p class="side-group">{{ title }}</p>{% endif %}
+      {% for href, label, ic, badge in items %}
+      {% set active = (href == full) or (href == '/' and path == '/') or (href not in ['/', '/clienti?stato=da_assegnare'] and path.startswith(href) and not (href == '/clienti' and full.endswith('da_assegnare'))) %}
+      <a href="{{ href }}" data-tip="{{ label }}" {% if active %}class="active" aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span>{% if badge %}<b class="count">{{ badge }}</b>{% endif %}</a>
+      {% endfor %}
+      {% endfor %}
+    </nav>
+    <div class="side-user">
+      <span class="avatar">{{ user.name[:1]|upper }}</span>
+      <div><b>{{ user.name }}</b><small>{{ 'Amministratore' if user.role == 'admin' else 'Sola lettura' }}</small></div>
+      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" title="Esci" aria-label="Esci">{{ icon('out') }}</button></form>
+    </div>
+  </aside>
+  <label for="side-toggle" class="side-scrim" aria-hidden="true"></label>
+  <div class="shell-main">
+    <div class="topstrip">
+      <label for="side-toggle" class="burger" aria-label="Menu"><i></i><i></i><i></i></label>
+      <form class="search" method="get" action="/clienti" role="search">
+        {{ icon('search') }}<input type="search" name="q" placeholder="Cerca cliente: nome, email, codice…" aria-label="Cerca cliente" data-search>
+        <kbd>/</kbd>
+      </form>
+      <div class="top-actions">
+        {% if user.role == 'admin' %}
+        <a class="btn" href="/clienti/nuovo" title="Nuovo cliente (C)">{{ icon('user-plus') }}<span>Cliente</span></a>
+        <a class="btn" href="/distribuzioni/nuova" title="Nuova distribuzione (N)">{{ icon('plus') }}<span>Distribuzione</span></a>
+        {% endif %}
+        <button class="btn icon-only" type="button" data-shortcuts title="Scorciatoie da tastiera (?)" aria-label="Scorciatoie da tastiera">{{ icon('kbd') }}</button>
+      </div>
+    </div>
+    {% block flashes %}{% for kind, msg in messages %}<div class="flash {{ kind }}" role="status">{{ msg }}</div>{% endfor %}{% endblock %}
+    {% block content %}{% endblock %}
+  </div>
+</div>
+<dialog class="confirm-dlg" id="confirm-dlg" aria-labelledby="confirm-title">
+  <div class="confirm-top"><span class="confirm-ico" aria-hidden="true">!</span><div><small>Attenzione</small><h2 id="confirm-title"></h2></div></div>
+  <p class="confirm-text" data-text></p>
+  <dl class="confirm-sum" data-sum></dl>
+  <div class="confirm-actions"><button type="button" class="btn" data-no>Annulla</button><button type="button" class="btn primary" data-yes>Sì, procedi</button></div>
+</dialog>
+<dialog class="shortcuts" id="shortcuts">
+  <h2>Scorciatoie da tastiera</h2>
+  <dl>
+    <dt><kbd>/</kbd></dt><dd>Cerca un cliente</dd>
+    <dt><kbd>G</kbd> <kbd>P</kbd></dt><dd>Panoramica</dd>
+    <dt><kbd>G</kbd> <kbd>C</kbd></dt><dd>Clienti</dd>
+    <dt><kbd>G</kbd> <kbd>A</kbd></dt><dd>Da assegnare</dd>
+    <dt><kbd>G</kbd> <kbd>S</kbd></dt><dd>Simulatore</dd>
+    <dt><kbd>G</kbd> <kbd>D</kbd></dt><dd>Distribuzioni</dd>
+    <dt><kbd>G</kbd> <kbd>B</kbd></dt><dd>Pagamenti (bonifici)</dd>
+    <dt><kbd>G</kbd> <kbd>M</kbd></dt><dd>Transazioni Wallet</dd>
+    <dt><kbd>G</kbd> <kbd>T</kbd></dt><dd>Statistiche</dd>
+    <dt><kbd>N</kbd></dt><dd>Nuova distribuzione</dd>
+    <dt><kbd>C</kbd></dt><dd>Nuovo cliente</dd>
+    <dt><kbd>?</kbd></dt><dd>Questo aiuto</dd>
+  </dl>
+  <form method="dialog"><button class="btn">Chiudi</button></form>
+</dialog>
+{% else %}
+<main class="{% block main_class %}page{% endblock %}">
+  {{ self.flashes() }}
+  {{ self.content() }}
+</main>
+{% endif %}
+</body>
+</html>

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Estratto {{ c.code }}{% endblock %}
+{% block content %}
+<div class="actions no-print" style="margin-bottom:1rem">
+  <a class="btn" href="/clienti/{{ c.id }}">← Scheda cliente</a>
+  <button class="btn primary" type="button" data-print>Stampa / salva PDF</button>
+</div>
+<article class="statement">
+  <header>
+    <div>
+      <div class="brand on-light"><img class="logo" src="/static/logo.jpg" alt="" width="36" height="36"><span>IBRU</span></div>
+      <div class="small muted">{{ company or 'Revenue sharing IBRU' }}</div>
+    </div>
+    <div style="text-align:right">
+      <h2 style="margin:0">Estratto conto IBRU</h2>
+      <div class="small muted">al {{ today|d }}</div>
+    </div>
+  </header>
+  <dl class="facts" style="margin-bottom:1.25rem">
+    <dt>Cliente</dt><dd>{{ c.display_name }} <span class="mono muted">{{ c.code }}</span></dd>
+    {% if c.tax_code %}<dt>Codice fiscale</dt><dd class="mono">{{ c.tax_code }}</dd>{% endif %}
+    <dt>Perdita TenTrade</dt><dd>{{ c.loss_cents|euro }}</dd>
+    <dt>IBRU possedute</dt><dd><span class="ibru">{{ units }}</span></dd>
+  </dl>
+
+  <h3>Distribuzioni ricevute</h3>
+  <table style="margin-bottom:1.25rem">
+    <thead><tr><th>Mese</th><th class="num">IBRU</th><th class="num">Valore per IBRU</th><th class="num">Importo</th></tr></thead>
+    <tbody>
+    {% set ns = namespace(tot=0) %}
+    {% for line, dist in lines %}
+    {% set ns.tot = ns.tot + line.amount_cents %}
+    <tr><td>{{ dist.period|period }}</td><td class="num">{{ line.units }}</td><td class="num">{{ dist.unit_value|unitv }}</td><td class="num">{{ line.amount_cents|euro }}</td></tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">Nessuna distribuzione</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><td colspan="3">Totale ricevuto</td><td class="num">{{ ns.tot|euro }}</td></tr></tfoot>
+  </table>
+
+  <h3>Movimenti del conto</h3>
+  <table>
+    <thead><tr><th>Data</th><th>Descrizione</th><th class="num">Importo</th><th class="num">Saldo</th></tr></thead>
+    <tbody>
+    {% for e, running in rows %}
+    <tr><td class="small">{{ e.created_at|dt }}</td><td class="small">{{ e.description }}</td><td class="num">{{ e.amount_cents|euro(sign=True) }}</td><td class="num">{{ running|euro }}</td></tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">Nessun movimento</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</article>
+{% endblock %}

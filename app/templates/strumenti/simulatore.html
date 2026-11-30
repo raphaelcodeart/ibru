@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% from "_pager.html" import pager %}
+{% block title %}Simulatore{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <p class="eyebrow-sm">Strumenti</p>
+    <h1>Simulatore di riparto</h1>
+    <p>Prova un importo sulla rete di clienti reale e guarda cosa succederebbe a ognuno.</p>
+  </div>
+  {% if sim %}<div class="actions"><a class="btn" href="/simulatore.xlsx?importo={{ importo|urlencode }}&resto={{ '1' if include_carry else '0' }}&attesa={{ attesa }}">Esporta Excel</a></div>{% endif %}
+</div>
+<div class="sim-banner"><b>Solo simulazione</b><span>Riservata agli amministratori. Non viene salvato niente, nessun wallet cambia e i clienti non vedono nulla.</span></div>
+
+<div class="grid sim-top">
+  <form method="get" action="/simulatore" class="card stack sim-form" data-sim data-paged="{{ 1 if sim_rows.pages > 1 else 0 }}" data-units="{{ sim.total_units if sim else total_units }}" data-carry="{{ carry }}">
+    <h2>Quanto vuoi distribuire?</h2>
+    <label class="big-input">Utile da distribuire (€)
+      <input name="importo" value="{{ importo }}" inputmode="decimal" placeholder="es. 10.000,00" autofocus autocomplete="off">
+    </label>
+    <div class="chips">
+      {% for p in presets %}<button type="button" class="chip" data-preset="{{ '%.2f'|format(p / 100)|replace('.', ',') }}">{{ (p // 100)|num }} €</button>{% endfor %}
+    </div>
+    <label class="check"><input type="checkbox" name="resto" value="1" {% if include_carry %}checked{% endif %}>
+      <span>Aggiungi il resto del mese precedente ({{ carry|euro }})</span></label>
+    {% if pending %}<label class="whatif">E se gli {{ pending }} iscritti in attesa avessero
+      <input type="number" name="attesa" min="0" step="1" value="{{ attesa or '' }}" placeholder="0"> IBRU a testa?
+      <span class="hint">solo in questa simulazione</span></label>{% endif %}
+    <div class="actions"><button class="btn primary">Calcola</button>{% if importo %}<a class="btn" href="/simulatore">Azzera</a>{% endif %}</div>
+    {% if error %}<div class="error-box">{{ error }}</div>{% endif %}
+    <div class="live" data-live hidden>
+      <span>Da distribuire <b data-dist></b></span><span>1 IBRU = <b data-uv></b></span>
+    </div>
+  </form>
+
+  <div class="stack-cards">
+    <div class="card kpi hero">
+      <img src="/static/logo.jpg" alt="" class="kpi-logo">
+      <div class="label">IBRU nel sistema</div>
+      <div class="value big"><span class="ibru">{{ total_units|num }}</span></div>
+      <div class="hint">di clienti attivi: sono loro a dividersi l'utile</div>
+    </div>
+    <form method="get" action="/simulatore" class="card stack">
+      <h2>Calcolo inverso</h2>
+      <p class="small muted" style="margin:0">Vuoi che 1 IBRU valga una certa cifra? Ti dico quanto distribuire.</p>
+      <div class="actions nowrap"><input name="valore" value="{{ valore }}" inputmode="decimal" placeholder="€ per IBRU, es. 12,50"><button class="btn">Calcola</button></div>
+    </form>
+  </div>
+</div>
+
+{% if sim %}
+<div class="formula" aria-label="Calcolo">
+  <div class="term"><span>Utile</span><b>{{ sim.amount_cents|euro }}</b></div>
+  <div class="op">+</div>
+  <div class="term"><span>Resto precedente</span><b>{{ sim.carry_cents|euro }}</b></div>
+  <div class="op">÷</div>
+  <div class="term"><span>IBRU totali</span><b>{{ sim.total_units|num }}</b></div>
+  <div class="op">=</div>
+  <div class="term result"><span>Valore di 1 IBRU</span><b>{{ sim.unit_value|unitv }}</b></div>
+</div>
+
+<div class="grid kpis">
+  <div class="card kpi"><div class="label">Clienti beneficiari</div><div class="value">{{ sim.beneficiaries|num }}</div></div>
+  <div class="card kpi green"><div class="label">Distribuiti</div><div class="value" data-given>{{ sim.distributed_cents|euro }}</div><div class="hint">resto <span data-rest>{{ sim.residual_cents|euro }}</span> al mese dopo</div></div>
+  <div class="card kpi"><div class="label">Importo minimo / massimo</div><div class="value small-value">{{ sim.min_cents|euro }} – {{ sim.max_cents|euro }}</div><div class="hint">mediana {{ sim.median_cents|euro }}</div></div>
+  <div class="card kpi"><div class="label">Esempi</div>
+    <div class="examples">{% for u in [1, 10, 100] %}<span><b>{{ u }}</b> IBRU → {{ (sim.unit_value * u * 100)|int|euro }}</span>{% endfor %}</div></div>
+</div>
+
+{% if last %}
+<div class="compare">
+  <div><span>Rispetto all'ultima distribuzione reale ({{ last.period|period }})</span></div>
+  <div><small>Valore 1 IBRU</small><b>{{ last.unit_value|unitv }} → {{ sim.unit_value|unitv }}</b>{% if uv_delta is not none %}<span class="delta {{ 'up' if uv_delta >= 0 else 'down' }}">{{ '▲' if uv_delta >= 0 else '▼' }} {{ '%.1f'|format(uv_delta|abs) }}%</span>{% endif %}</div>
+  <div><small>Distribuito</small><b>{{ last.distributed_cents|euro }} → {{ sim.distributed_cents|euro }}</b><span class="{{ 'pos' if vs_last >= 0 else 'neg' }}">{{ vs_last|euro(sign=True) }}</span></div>
+  {% if sim.hypothetical_clients %}<div><small>Ipotesi</small><b>+{{ sim.hypothetical_clients }} clienti con {{ attesa }} IBRU</b></div>{% endif %}
+</div>
+{% endif %}
+
+{% if net and net.nodes %}
+<div class="grid net-grid" style="margin-bottom:1rem">
+  <section class="card net-card sim-net">
+    <div class="card-head"><h2>Come si distribuirebbe nella rete</h2><span class="small muted">simulazione · grandezza = importo</span></div>
+    <svg class="network" viewBox="0 0 {{ net.w }} {{ net.h }}" role="img" aria-label="Rete simulata">
+      <defs>
+        <radialGradient id="ncenter" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#FF2D4D"/><stop offset="1" stop-color="#B30022"/></radialGradient>
+        <radialGradient id="nnode" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#2A2F3A"/><stop offset="1" stop-color="#08090C"/></radialGradient>
+      </defs>
+      <circle cx="{{ net.cx }}" cy="{{ net.cy }}" r="{{ net.h * 0.25 }}" class="orbit"/>
+      <circle cx="{{ net.cx }}" cy="{{ net.cy }}" r="{{ net.h * 0.41 }}" class="orbit"/>
+      {% for n in net.nodes %}<line x1="{{ net.cx }}" y1="{{ net.cy }}" x2="{{ n.x }}" y2="{{ n.y }}" class="link{{ ' new' if n.line.client.id in hypo_ids else '' }}" stroke-width="{{ n.w }}" style="animation-delay:{{ loop.index0 * 25 }}ms"/>{% endfor %}
+      {% if net.other %}<line x1="{{ net.cx }}" y1="{{ net.cy }}" x2="{{ net.other.x }}" y2="{{ net.other.y }}" class="link" stroke-width="1"/>{% endif %}
+      <g class="center">
+        <circle cx="{{ net.cx }}" cy="{{ net.cy }}" r="54" class="pulse"/>
+        <circle cx="{{ net.cx }}" cy="{{ net.cy }}" r="46" fill="url(#ncenter)"/>
+        <text x="{{ net.cx }}" y="{{ net.cy - 6 }}" class="ct1">simulazione</text>
+        <text x="{{ net.cx }}" y="{{ net.cy + 13 }}" class="ct2">{{ (sim.distributed_cents // 100)|num }} €</text>
+      </g>
+      {% for n in net.nodes %}
+      <a href="/clienti/{{ n.line.client.id }}" class="node{{ ' new' if n.line.client.id in hypo_ids else '' }}" style="animation-delay:{{ 200 + loop.index0 * 30 }}ms">
+        <title>{{ n.line.client.display_name }} · {{ n.line.units }} IBRU · riceverebbe {{ n.line.amount_cents|euro }}{% if n.line.client.id in hypo_ids %} (ipotetico){% endif %}</title>
+        <circle cx="{{ n.x }}" cy="{{ n.y }}" r="{{ n.r }}" fill="url(#nnode)"/>
+        {% if n.r >= 13 %}<text x="{{ n.x }}" y="{{ n.y + 4 }}" class="ini">{{ n.initials }}</text>{% endif %}
+        {% if n.label %}<text x="{{ n.lx }}" y="{{ n.ly }}" text-anchor="{{ n.anchor }}" class="nl"><tspan class="nm">{{ n.line.client.display_name[:18] }}</tspan><tspan x="{{ n.lx }}" dy="13" class="na">{{ n.line.amount_cents|euro }}</tspan></text>{% endif %}
+      </a>
+      {% endfor %}
+      {% if net.other %}<g class="node other"><title>Altri {{ net.other.count }} clienti: {{ net.other.cents|euro }}</title><circle cx="{{ net.other.x }}" cy="{{ net.other.y }}" r="20"/><text x="{{ net.other.x }}" y="{{ net.other.y + 4 }}" class="ini">+{{ net.other.count }}</text></g>{% endif %}
+    </svg>
+    {% if hypo_ids %}<div class="net-legend"><span><i class="lg-new"></i>cliente in attesa con IBRU ipotetiche</span></div>{% endif %}
+  </section>
+  <section class="card">
+    <h2>Come si dividerebbe il 100%</h2>
+    <div class="strip">{% for s in strip %}<a {% if s.href %}href="{{ s.href }}"{% endif %} class="seg c{{ s.i }}" style="width:{{ s.pct }}%" title="{{ s.label }}: {{ s.cents|euro }} ({{ '%.1f'|format(s.pct) }}%)"></a>{% endfor %}</div>
+    <ul class="strip-legend">{% for s in strip %}<li><i class="c{{ s.i }}"></i><span>{{ s.label }}</span><b>{{ s.cents|euro }}</b></li>{% endfor %}</ul>
+    <p class="hint" style="margin:1rem 0 0">Ti convince? La distribuzione vera si crea da <a href="/distribuzioni/nuova?utile={{ importo|urlencode }}">Distribuzioni → Nuova</a>: prima vedrai una bozza, che resta modificabile finché non la confermi.</p>
+  </section>
+</div>
+{% endif %}
+
+<section class="card" style="margin-top:1rem" id="riparto">
+  <div class="card-head"><h2>Riparto per cliente · {{ sim.rows|length }}</h2><span class="small muted">ognuno prende in proporzione alle sue IBRU</span></div>
+  {% if sim.rows %}
+  <div class="table-wrap flat">
+  <table>
+    <thead><tr><th>Cliente</th><th class="num">IBRU</th><th>% revenue</th><th class="num">Riceverebbe</th>{% if last %}<th class="num">Ultima reale</th>{% endif %}<th class="num">Wallet oggi</th><th class="num">Wallet dopo</th></tr></thead>
+    <tbody>
+    {% for r in sim_rows %}
+    <tr data-row-units="{{ r.units }}" data-balance="{{ r.balance_now }}">
+      <td><a href="/clienti/{{ r.client.id }}">{{ r.client.display_name }}</a> <span class="mono muted small">{{ r.client.code }}</span>{% if r.hypothetical %} <span class="badge new-badge">ipotetico</span>{% endif %}</td>
+      <td class="num"><span class="ibru">{{ r.units|num }}</span></td>
+      <td><div class="share"><i style="width:{{ [r.share_pct, 100]|min }}%"></i></div><span class="small muted">{{ '%.2f'|format(r.share_pct) }}%</span></td>
+      <td class="num"><b data-amount>{{ r.amount_cents|euro }}</b></td>
+      {% if last %}<td class="num muted">{{ prev.get(r.client.id)|euro if prev.get(r.client.id) is not none else '—' }}</td>{% endif %}
+      <td class="num muted">{{ r.balance_now|euro }}</td>
+      <td class="num" data-after>{{ r.balance_after|euro }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><td>Totale</td><td class="num">{{ sim.total_units|num }}</td><td>100%</td><td class="num" data-given>{{ sim.distributed_cents|euro }}</td>{% if last %}<td class="num">{{ last.distributed_cents|euro }}</td>{% endif %}<td></td><td></td></tr></tfoot>
+  </table>
+  </div>
+  {{ pager(sim_rows, 'clienti') }}
+  {% else %}<div class="empty">Nessun cliente ha IBRU: assegnale prima dalla scheda dei clienti.</div>{% endif %}
+</section>
+{% else %}
+<section class="card empty-hero">
+  <h2>Come funziona</h2>
+  <ol class="how">
+    <li><b>Inserisci l'utile</b><span>l'importo totale che vuoi distribuire questo mese</span></li>
+    <li><b>Diviso per le IBRU</b><span>utile ÷ {{ total_units|num }} IBRU = valore di 1 IBRU</span></li>
+    <li><b>Ognuno la sua parte</b><span>valore di 1 IBRU × le IBRU di ciascun cliente</span></li>
+  </ol>
+</section>
+{% endif %}
+{% endblock %}

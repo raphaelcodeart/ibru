@@ -1,0 +1,16 @@
+{% macro pager(p, noun='elementi') -%}
+{% if p.total > p.per %}
+<nav class="pagerx" aria-label="Pagine">
+  <span class="pg-info">{{ p.first|num }}–{{ p.last|num }} di {{ p.total|num }} {{ noun }}</span>
+  <div class="pg-links">
+    {% if p.page > 1 %}<a class="pg-btn" href="{{ p.url(p.page - 1) }}" rel="prev">← Precedenti</a>{% else %}<span class="pg-btn off">← Precedenti</span>{% endif %}
+    {% for n in p.window() %}
+      {% if n is none %}<span class="pg-gap">…</span>
+      {% elif n == p.page %}<span class="pg-n on" aria-current="page">{{ n }}</span>
+      {% else %}<a class="pg-n" href="{{ p.url(n) }}">{{ n }}</a>{% endif %}
+    {% endfor %}
+    {% if p.page < p.pages %}<a class="pg-btn" href="{{ p.url(p.page + 1) }}" rel="next">Successivi →</a>{% else %}<span class="pg-btn off">Successivi →</span>{% endif %}
+  </div>
+</nav>
+{% endif %}
+{%- endmacro %}

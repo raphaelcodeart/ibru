@@ -1,0 +1,39 @@
+{% extends "area/_layout.html" %}
+{% from "area/_charts.html" import bars_svg %}
+{% from "_pager.html" import pager %}
+{% block title %}Distribuzioni{% endblock %}
+{% block heading %}Distribuzioni{% endblock %}
+{% block subheading %}Ogni mese l'utile viene diviso tra tutte le IBRU{% endblock %}
+{% block area %}
+<div class="grid kpis">
+  <div class="card kpi hero"><img src="/static/logo.jpg" alt="" class="kpi-logo"><div class="label">Mesi con accredito</div><div class="value">{{ s.my_months|length }}</div></div>
+  <div class="card kpi"><div class="label">Media mensile</div><div class="value">{{ ((s.received_cents / s.my_months|length) if s.my_months else 0)|int|euro }}</div></div>
+  <div class="card kpi"><div class="label">Mese migliore</div><div class="value">{{ s.best.amount_cents|euro if s.best else '—' }}</div><div class="hint">{{ s.best.period|period if s.best else '' }}</div></div>
+  <div class="card kpi green"><div class="label">Totale ricevuto</div><div class="value">{{ s.received_cents|euro }}</div></div>
+</div>
+<section class="card">
+  <div class="card-head"><h2>Andamento</h2></div>
+  {{ bars_svg(bars) }}
+</section>
+<section class="card" style="margin-top:1rem" id="mesi">
+  <h2>Tutti i mesi</h2>
+  {% if s.months %}
+  {% set peak = (s.best.amount_cents if s.best else 0) or 1 %}
+  <ol class="mtl">
+    {% for m in months_p %}
+    <li class="{{ 'off' if not m.units }}{{ ' best' if s.best and m.period == s.best.period and m.units }}">
+      <div class="mtl-date"><b>{{ m.period.strftime('%m') }}</b><small>{{ m.period.year }}</small></div>
+      <div class="mtl-body">
+        <div class="mtl-top"><b>{{ m.period|period }}</b>{% if s.best and m.period == s.best.period and m.units %}<span class="badge new-badge">mese migliore</span>{% endif %}</div>
+        <div class="mtl-bar"><i style="width:{{ (m.amount_cents * 100 / peak) if m.units else 0 }}%"></i></div>
+        <small>1 IBRU = {{ m.unit_value|unitv }}{% if m.units %} · {{ m.units }} IBRU{% else %} · prima della tua assegnazione{% endif %}</small>
+      </div>
+      <div class="mtl-amt">{% if m.units %}<b>+{{ m.amount_cents|euro }}</b>{% else %}<b class="muted">—</b>{% endif %}<small>totale {{ m.cumulative_cents|euro }}</small></div>
+    </li>
+    {% endfor %}
+  </ol>
+  {{ pager(months_p, 'mesi') }}
+  {% else %}<div class="empty">Ancora nessuna distribuzione.</div>{% endif %}
+  <p class="hint" style="margin:1rem 0 0">Come si calcola: utile del mese ÷ IBRU totali = valore di 1 IBRU. Il tuo accredito è il valore di 1 IBRU × le tue IBRU, arrotondato al centesimo.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block main_class %}shell{% endblock %}
+{% block flashes %}{% endblock %}
+{% macro icon(name) -%}
+<svg viewBox="0 0 24 24" aria-hidden="true">{% if name == 'panoramica' %}<path d="M3 13h8V3H3zM13 21h8v-8h-8zM13 3v8h8V3zM3 21h8v-6H3z"/>{% elif name == 'distribuzioni' %}<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-6"/><path d="M15 8h5v5"/>{% elif name == 'wallet' %}<path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16" cy="14.5" r="1.3"/>{% elif name == 'pagamenti' %}<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>{% elif name == 'estratto' %}<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>{% elif name == 'profilo' %}<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>{% elif name == 'esci' %}<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>{% endif %}</svg>
+{%- endmacro %}
+{% block content %}
+<input type="checkbox" id="side-toggle" class="side-toggle" aria-label="Apri il menu">
+<aside class="side">
+  <div class="side-head"><a class="brand" href="/area"><img class="logo" src="/static/logo.jpg" alt="" width="40" height="40"><span>IBRU<em>Area clienti</em></span></a>
+  <button class="side-collapse" type="button" data-side-collapse aria-label="Riduci il menu" title="Riduci / espandi il menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button></div>
+  <nav class="side-nav">
+    {% for key, href, label in [('panoramica', '/area', 'Panoramica'), ('distribuzioni', '/area/distribuzioni', 'Distribuzioni'), ('wallet', '/area/wallet', 'Wallet'), ('estratto', '/area/estratto', 'Estratto conto'), ('profilo', '/area/profilo', 'Profilo')] %}
+    <a href="{{ href }}" data-tip="{{ label }}" {% if section == key %}class="active" aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span></a>
+    {% endfor %}
+  </nav>
+  {% if s.months %}
+  <div class="side-ibru">
+    <span class="label">Valore di 1 IBRU</span>
+    <b>{{ s.months[-1].unit_value|unitv }}</b>
+    <small>{{ s.months[-1].period|period }}{% if s.trend_pct is not none %} · <span class="{{ 'up' if s.trend_pct >= 0 else 'down' }}">{{ '▲' if s.trend_pct >= 0 else '▼' }} {{ '%.1f'|format(s.trend_pct|abs) }}%</span>{% endif %}</small>
+  </div>
+  {% endif %}
+  <div class="side-user">
+    <span class="avatar">{{ (client.first_name[:1] ~ client.last_name[:1])|upper }}</span>
+    <div><b>{{ client.first_name }} {{ client.last_name }}</b><small class="mono">{{ client.code }}</small></div>
+    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" title="Esci" aria-label="Esci">{{ icon('esci') }}</button></form>
+  </div>
+</aside>
+<label for="side-toggle" class="side-scrim" aria-hidden="true"></label>
+<div class="shell-main">
+  <header class="shell-top">
+    <label for="side-toggle" class="burger" aria-label="Menu"><i></i><i></i><i></i></label>
+    <div class="shell-title"><h1>{% block heading %}{% endblock %}</h1><p>{% block subheading %}{% endblock %}</p></div>
+    <div class="shell-status">{% if s.units %}<span class="pill ok">Attivo · {{ s.units|num }} IBRU</span>{% else %}<span class="pill warn">In attesa delle IBRU</span>{% endif %}</div>
+  </header>
+  {% for kind, msg in messages %}<div class="flash {{ kind }}" role="status">{{ msg }}</div>{% endfor %}
+  {% block area %}{% endblock %}
+</div>
+<nav class="tabbar" aria-label="Navigazione rapida">
+  <a href="/area" class="{{ 'on' if section == 'panoramica' }}">{{ icon('panoramica') }}<span>Home</span></a>
+  <a href="/area/distribuzioni" class="{{ 'on' if section == 'distribuzioni' }}">{{ icon('distribuzioni') }}<span>Utili</span></a>
+  <a href="/area/wallet" class="tab-main {{ 'on' if section == 'wallet' }}" aria-label="Wallet"><span class="tab-orb">{{ icon('wallet') }}</span><span>Wallet</span></a>
+  <a href="/area/estratto" class="{{ 'on' if section == 'estratto' }}">{{ icon('estratto') }}<span>Estratto</span></a>
+  <a href="/area/profilo" class="{{ 'on' if section == 'profilo' }}">{{ icon('profilo') }}<span>Profilo</span></a>
+</nav>
+{% set wa_text = "Ciao IBRU, sono " ~ client.first_name ~ " " ~ client.last_name ~ " (codice cliente " ~ client.code ~ "). Vorrei un'informazione sul mio revenue sharing IBRU.\n\nRif. IBRU" %}
+<details class="wa">
+  <summary aria-label="Contattaci su WhatsApp" title="Contattaci su WhatsApp">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M16.04 3C8.86 3 3.03 8.82 3.03 16c0 2.3.6 4.53 1.74 6.5L3 29l6.66-1.74A12.95 12.95 0 0 0 16.04 29C23.2 29 29 23.18 29 16S23.2 3 16.04 3zm0 23.6c-1.98 0-3.92-.53-5.61-1.53l-.4-.24-3.95 1.03 1.05-3.85-.26-.4A10.57 10.57 0 0 1 5.44 16c0-5.84 4.76-10.6 10.6-10.6 5.83 0 10.56 4.76 10.56 10.6 0 5.84-4.73 10.6-10.56 10.6zm5.8-7.93c-.32-.16-1.88-.93-2.17-1.03-.29-.11-.5-.16-.71.16-.21.32-.82 1.03-1 1.24-.19.21-.37.24-.69.08-.32-.16-1.34-.5-2.55-1.58-.94-.84-1.58-1.88-1.77-2.2-.18-.32-.02-.49.14-.65.14-.14.32-.37.48-.56.16-.18.21-.32.32-.53.1-.21.05-.4-.03-.56-.08-.16-.71-1.71-.98-2.34-.26-.62-.52-.53-.71-.54h-.61c-.21 0-.56.08-.85.4-.29.32-1.11 1.09-1.11 2.65s1.14 3.08 1.3 3.29c.16.21 2.24 3.42 5.43 4.8.76.33 1.35.52 1.81.67.76.24 1.45.21 2 .13.61-.09 1.88-.77 2.14-1.51.27-.74.27-1.38.19-1.51-.08-.13-.29-.21-.61-.37z"/></svg>
+  </summary>
+  <div class="wa-panel" role="dialog" aria-label="WhatsApp IBRU">
+    <div class="wa-head"><img src="/static/logo.jpg" alt="" width="40" height="40"><div><b>IBRU</b><small>Ti rispondiamo su WhatsApp</small></div></div>
+    <p>Hai domande sulle tue IBRU, sugli accrediti o sui pagamenti? Scrivici: nel messaggio c'è già il tuo codice cliente.</p>
+    <a class="wa-btn" href="https://wa.me/351914313866?text={{ wa_text|urlencode }}" target="_blank" rel="noopener">Apri WhatsApp</a>
+    <small class="muted">Si apre WhatsApp con il messaggio pronto: lo invii tu.</small>
+  </div>
+</details>
+{% endblock %}

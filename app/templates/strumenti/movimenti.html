@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_tx.html" import tx_table %}
+{% from "_icons.html" import icon %}
+{% from "_pager.html" import pager %}
+{% block title %}Transazioni Wallet{% endblock %}
+{% block content %}
+<div class="head">
+  <div><p class="eyebrow-sm">Utili</p><h1>Transazioni Wallet</h1><p>Ogni accredito, pagamento, storno e movimento di IBRU di tutti i clienti.</p></div>
+  <div class="actions">
+    {% if user.role == 'admin' %}<a class="btn primary" href="#operazione">{{ icon('plus') }}Accredito / storno manuale</a>{% endif %}
+    <a class="btn" href="/movimenti.xlsx?tipo={{ tipo }}&q={{ q|urlencode }}&dal={{ dal }}&al={{ al }}">{{ icon('download') }}Excel</a>
+    <a class="btn" href="/movimenti.csv?tipo={{ tipo }}&q={{ q|urlencode }}&dal={{ dal }}&al={{ al }}">CSV</a>
+  </div>
+</div>
+
+<div class="grid kpis">
+  <div class="card kpi"><div class="label">Accreditato ai clienti</div><div class="value">{{ totals.earned|euro }}</div><div class="hint">netto degli storni ({{ totals.reversed|euro }})</div></div>
+  <div class="card kpi"><div class="label">Pagato</div><div class="value">{{ totals.paid|euro }}</div></div>
+  <div class="card kpi green"><div class="label">Nei wallet, da pagare</div><div class="value">{{ totals.owed|euro }}</div><div class="hint">{{ totals.wallets }} wallet con saldo</div></div>
+  <div class="card kpi"><div class="label">Questa ricerca</div><div class="value small-value">{{ sums.count|num }} transazioni</div>
+    <div class="hint"><span class="pos">+{{ sums['in']|euro }}</span> · <span class="neg">−{{ sums.out|euro }}</span>{% if sums.units %} · {{ '%+d'|format(sums.units) }} IBRU{% endif %}</div></div>
+</div>
+
+{% if user.role == 'admin' %}
+<details class="card op-card" id="operazione" {% if pre.op or pre.cliente %}open{% endif %}>
+  <summary><h2>Operazione manuale su un cliente</h2><span class="small muted">accredito sul wallet, storno di un importo sbagliato, registrazione di un bonifico già fatto</span></summary>
+  <form method="post" action="/movimenti/operazione" class="op-form" data-op-form data-confirm="Operazione manuale sul wallet" data-confirm-ok="Sì, registra" data-confirm-text="Viene aggiunto un movimento nel wallet del cliente: resterà nello storico e lo vedrà anche il cliente.">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/movimenti">
+    <label>Cliente <input name="cliente" data-sum="Cliente" list="all-clients" required placeholder="scrivi nome o codice e scegli" autocomplete="off"
+      value="{{ (pre.cliente.code ~ ' · ' ~ pre.cliente.display_name) if pre.cliente else '' }}"></label>
+    <datalist id="all-clients">{% for c in all_clients %}<option value="{{ c.code }} · {{ c.display_name }}">{% endfor %}</datalist>
+    <div class="op-types">
+      {% for k, label in ops.items() %}<label class="op-type op-{{ k }}"><input type="radio" name="op" value="{{ k }}" data-sum="Operazione" {% if (pre.op or 'accredito') == k %}checked{% endif %} required><span><b>{{ label.split(' (')[0] }}</b><small>{{ label.split('(')[1][:-1] if '(' in label else '' }}</small></span></label>{% endfor %}
+    </div>
+    <div class="fields">
+      <label>Importo (€) <input name="importo" data-sum="Importo €" value="{{ pre.importo }}" inputmode="decimal" required placeholder="0,00"></label>
+      <label data-only="bonifico">Data bonifico <input type="date" data-sum="Data bonifico" name="data" value="{{ today.isoformat() }}"></label>
+      <label data-only="bonifico">Riferimento (CRO/TRN) <input name="riferimento" data-sum="Riferimento"></label>
+      <label>Motivo <span class="hint">resta nello storico del cliente</span><input name="motivo" data-sum="Motivo" value="{{ pre.motivo }}"></label>
+    </div>
+    <div class="actions"><button class="btn primary">Registra operazione</button><span class="hint">Non si cancella mai nulla: ogni correzione è un nuovo movimento.</span></div>
+  </form>
+</details>
+{% endif %}
+
+<form method="get" class="card filters">
+  <label>Cliente <input type="search" name="q" value="{{ q }}" placeholder="nome, email, codice"></label>
+  <label>Tipo <select name="tipo">
+    <option value="">Tutti</option>
+    <option value="denaro" {{ 'selected' if tipo == 'denaro' }}>Solo denaro</option>
+    <option value="ibru" {{ 'selected' if tipo == 'ibru' }}>Solo IBRU</option>
+    {% for k, label in kinds.items() %}<option value="{{ k }}" {{ 'selected' if tipo == k }}>{{ label }}</option>{% endfor %}
+  </select></label>
+  <label>Dal <input type="date" name="dal" value="{{ dal }}"></label>
+  <label>Al <input type="date" name="al" value="{{ al }}"></label>
+  <div class="actions"><button class="btn primary">Filtra</button>{% if q or tipo or dal or al %}<a class="btn" href="/movimenti">Azzera</a>{% endif %}</div>
+</form>
+
+<nav class="type-chips">
+  {% for k, label, ic in [('', 'Tutte', ''), ('ACCREDITO', 'Accrediti', 'ACCREDITO'), ('PAGAMENTO', 'Pagamenti', 'PAGAMENTO'), ('STORNO', 'Storni', 'STORNO'), ('RETTIFICA', 'Manuali', 'RETTIFICA'), ('ibru', 'IBRU', 'ASSEGNAZIONE')] %}
+  <a href="?tipo={{ k }}&q={{ q|urlencode }}&dal={{ dal }}&al={{ al }}" class="{{ 'active' if tipo == k else '' }}">{% if ic %}<i class="dot-k k-{{ ic }}"></i>{% endif %}{{ label }}</a>
+  {% endfor %}
+</nav>
+<section class="card tx-card">
+  {{ tx_table(rows) }}
+  {{ pager(rows, 'transazioni') }}
+</section>
+{% endblock %}

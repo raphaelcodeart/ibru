@@ -1,0 +1,57 @@
+{% extends "area/_layout.html" %}
+{% block title %}Profilo{% endblock %}
+{% block heading %}Profilo{% endblock %}
+{% block subheading %}I tuoi dati e la sicurezza dell'account{% endblock %}
+{% block area %}
+{% set fields = [('Telefono', client.phone), ('Codice fiscale', client.tax_code), ('IBAN', client.iban)] %}
+{% set done = (1 if client.phone else 0) + (1 if client.tax_code else 0) + (1 if client.iban else 0) %}
+{% set pct = ((2 + done) * 100 / 5)|round|int %}
+<section class="profile-hero card">
+  <span class="avatar xl">{{ (client.first_name[:1] ~ client.last_name[:1])|upper }}</span>
+  <div class="ph-main"><b>{{ client.first_name }} {{ client.last_name }}</b><small><span class="mono">{{ client.code }}</span> · {{ client.email }}</small>
+    <div class="ph-steps">{% for label, val in [('Nome', 1), ('Email', 1)] + fields %}<span class="{{ 'ok' if val else 'todo' }}">{{ '✓' if val else '+' }} {{ label }}</span>{% endfor %}</div>
+  </div>
+  <div class="ph-ring">
+    <svg viewBox="0 0 120 120" class="ring" aria-label="Profilo completo al {{ pct }}%"><circle cx="60" cy="60" r="50" class="ring-bg"/><circle cx="60" cy="60" r="50" class="ring-val" stroke="url(#rgp)" style="--p:{{ pct }}"/>
+      <defs><linearGradient id="rgp" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF2D4D"/><stop offset="1" stop-color="#B30022"/></linearGradient></defs></svg>
+    <div class="ring-txt"><b>{{ pct }}%</b><small>profilo</small></div>
+  </div>
+  <form method="post" action="/logout" class="ph-logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Esci</button></form>
+</section>
+
+<div class="grid two">
+  <section class="card">
+    <h2>I tuoi dati</h2>
+    <dl class="facts" style="margin-bottom:1.25rem">
+      <dt>Nome</dt><dd>{{ client.first_name }} {{ client.last_name }}</dd>
+      <dt>Email</dt><dd>{{ client.email }}</dd>
+      <dt>IBAN</dt><dd class="mono">{{ client.iban|iban if client.iban else '—' }}</dd>
+      <dt>Codice cliente</dt><dd class="mono">{{ client.code }}</dd>
+      <dt>Registrato il</dt><dd>{{ (client.registered_at or client.created_at)|dt }}</dd>
+    </dl>
+    <form method="post" action="/area/dati" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Telefono <input type="tel" name="phone" value="{{ client.phone }}" autocomplete="tel" maxlength="40"></label>
+      <label>Codice fiscale <span class="hint">facoltativo, o partita IVA</span>
+        <input name="tax_code" value="{{ client.tax_code }}" maxlength="16" autocomplete="off" class="upper" placeholder="RSSMRA80A01H501U"></label>
+      <label>IBAN per ricevere i pagamenti <span class="hint">facoltativo, ma serve per ricevere i bonifici</span>
+        <input name="iban" value="{{ client.iban|iban if client.iban else '' }}" autocomplete="off" maxlength="42" class="upper mono-in" placeholder="IT60 X054 2811 1010 0000 0123 456"></label>
+      {% if not client.iban %}<p class="hint warn-txt" style="margin:0">Senza IBAN non possiamo inviarti i bonifici: aggiungilo quando vuoi.</p>{% endif %}
+      <label>Password attuale <span class="hint">serve solo se cambi l'IBAN</span>
+        <input type="password" name="current" autocomplete="current-password" maxlength="256"></label>
+      <div><button class="btn primary">Salva</button></div>
+    </form>
+    <p class="hint" style="margin:1rem 0 0">Per cambiare nome o email contatta l'amministratore. Ogni cambio di IBAN viene registrato per sicurezza.</p>
+  </section>
+  <section class="card">
+    <h2>Cambia password</h2>
+    <form method="post" action="/area/password" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Password attuale <input type="password" name="current" autocomplete="current-password" required></label>
+      <label>Nuova password <span class="hint">almeno 10 caratteri</span><input type="password" name="new" minlength="10" autocomplete="new-password" required></label>
+      <label>Ripeti nuova password <input type="password" name="confirm" minlength="10" autocomplete="new-password" required></label>
+      <div><button class="btn">Aggiorna password</button></div>
+    </form>
+  </section>
+</div>
+{% endblock %}

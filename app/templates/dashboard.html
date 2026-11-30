@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_charts.html" import bars, line %}
+{% from "_icons.html" import icon %}
+{% block title %}Panoramica{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <p class="eyebrow-sm">Panoramica</p>
+    <h1>Ciao {{ user.name.split(' ')[0] }}</h1>
+    <p>Lo stato di IBRU oggi: cosa fare, quanto vale una IBRU, quanto è stato distribuito.</p>
+  </div>
+</div>
+
+<div class="grid kpis six">
+  <div class="card kpi hero"><img src="/static/logo.jpg" alt="" class="kpi-logo"><div class="label">IBRU in circolazione</div><div class="value big"><span class="ibru">{{ o.units|num }}</span></div><div class="hint">{{ o.holders }} titolari · {{ o.pending }} in attesa</div></div>
+  <div class="card kpi"><div class="label">Valore 1 IBRU</div><div class="value">{{ o.last.unit_value|unitv if o.last else '—' }}</div>
+    <div class="hint">{% if o.last %}{{ o.last.period|period }}{% endif %}{% if o.trend is not none %} <span class="delta {{ 'up' if o.trend >= 0 else 'down' }}">{{ '▲' if o.trend >= 0 else '▼' }} {{ '%.1f'|format(o.trend|abs) }}%</span>{% endif %}</div></div>
+  <div class="card kpi"><div class="label">Distribuito in totale</div><div class="value">{{ o.w_earned|euro }}</div><div class="hint">{{ o.months }} mesi · resto {{ o.carry|euro }}</div></div>
+  <div class="card kpi green"><div class="label">Nei wallet, da pagare</div><div class="value">{{ o.w_owed|euro }}</div><div class="hint">pagato {{ o.w_paid|euro }}</div></div>
+  <div class="card kpi"><div class="label">Clienti</div><div class="value">{{ o.clients|num }}</div><div class="hint">+{{ o.regs_30 }} negli ultimi 30 giorni</div></div>
+</div>
+
+<div class="grid main-side">
+  <section class="card todo-card">
+    <div class="card-head"><h2>Da fare</h2>{% if not todo %}<span class="pill ok">Tutto in ordine</span>{% endif %}</div>
+    {% if todo %}
+    <ul class="todo">
+      {% for t in todo %}<li class="{{ t.kind }}"><span>{{ t.text }}</span><a class="btn small" href="{{ t.href }}">{{ t.cta }} →</a></li>{% endfor %}
+    </ul>
+    {% else %}<p class="muted" style="margin:0">Nessuna azione in sospeso: nuovi iscritti, bozze e pagamenti sono a posto.</p>{% endif %}
+  </section>
+  <section class="card">
+    <h2>Strumenti rapidi</h2>
+    <div class="tools">
+      <a href="/simulatore">{{ icon('sim') }}<b>Simula riparto</b><span>quanto riceve ognuno</span></a>
+      <a href="/distribuzioni/nuova">{{ icon('dist') }}<b>Distribuisci</b><span>utile del mese</span></a>
+      <a href="/clienti?stato=da_assegnare">{{ icon('clock') }}<b>Assegna IBRU</b><span>{{ o.pending }} in attesa</span></a>
+      <a href="/pagamenti">{{ icon('pay') }}<b>Paga</b><span>SEPA e bonifici</span></a>
+      <a href="/movimenti">{{ icon('wallet') }}<b>Transazioni</b><span>tutti i wallet</span></a>
+      <a href="/clienti/export.csv">{{ icon('download') }}<b>Esporta</b><span>clienti in CSV</span></a>
+    </div>
+  </section>
+</div>
+
+<div class="grid charts" style="margin-top:1rem">
+  <section class="card"><div class="card-head"><h2>Utile distribuito</h2><a class="small" href="/statistiche">Statistiche →</a></div>
+    {{ bars(sr.distributed, empty="Ancora nessuna distribuzione confermata. Prova il simulatore.", id='d') }}</section>
+  <section class="card"><div class="card-head"><h2>Valore di 1 IBRU</h2><a class="small" href="/distribuzioni">Distribuzioni →</a></div>
+    {{ line(sr.unit_value, id='v') }}</section>
+</div>
+
+<div class="grid charts" style="margin-top:1rem">
+  <section class="card">
+    <div class="card-head"><h2>Principali titolari</h2><a class="small" href="/statistiche">Tutti →</a></div>
+    <ul class="rank">
+      {% for t in h.top %}
+      <li><span class="avatar sm">{{ t.client.display_name[:1]|upper }}</span><a href="/clienti/{{ t.client.id }}">{{ t.client.display_name }}</a>
+        <div class="share"><i style="width:{{ [t.pct, 100]|min }}%"></i></div><b class="ibru">{{ t.units|num }}</b></li>
+      {% else %}<li class="muted">Nessuna IBRU assegnata</li>{% endfor %}
+    </ul>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Ultime operazioni</h2><a class="small" href="/registro">Registro →</a></div>
+    {% if recent %}
+    <ul class="timeline">
+      {% for a in recent %}<li><span class="dot {{ 'red' if 'distribuzione' in a.action or 'ibru' in a.action else ('ok' if 'pagamento' in a.action else 'grey') }}"></span>
+        <div><b class="small">{{ a.action }}</b><small>{{ a.created_at|dt }}{% if a.user %} · {{ a.user.name }}{% endif %}</small></div></li>{% endfor %}
+    </ul>
+    {% else %}<div class="empty">Nessuna operazione</div>{% endif %}
+  </section>
+</div>
+{% endblock %}

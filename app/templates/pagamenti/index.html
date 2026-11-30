@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_pager.html" import pager %}
+{% block title %}Pagamenti{% endblock %}
+{% block content %}
+<div class="head">
+  <div><p class="eyebrow-sm">Utili</p><h1>Pagamenti</h1><p>Bonifici ai clienti: chi è da pagare (saldo da {{ threshold|euro }} in su) e lo storico dei pagamenti.</p></div>
+  <div class="actions"><a class="btn" href="/pagamenti/da-pagare.xlsx">{{ icon('download') }}Excel</a><a class="btn" href="/pagamenti/da-pagare.csv">CSV</a></div>
+</div>
+
+<div class="grid kpis six">
+  <div class="card kpi hero"><img src="/static/logo.jpg" alt="" class="kpi-logo"><div class="label">Da pagare</div><div class="value">{{ total|euro }}</div><div class="hint">{{ ps.due_count }} clienti</div></div>
+  <div class="card kpi green"><div class="label">Pronti per SEPA</div><div class="value">{{ ps.ready_cents|euro }}</div><div class="hint">{{ ps.ready }} clienti con IBAN valido</div></div>
+  <div class="card kpi{{ ' warn-kpi' if ps.no_iban else '' }}"><div class="label">Senza IBAN</div><div class="value">{{ ps.no_iban }}</div><div class="hint">{{ ps.no_iban_cents|euro }} bloccati</div></div>
+  <div class="card kpi"><div class="label">Pagato questo mese</div><div class="value">{{ ps.paid_month|euro }}</div></div>
+  <div class="card kpi"><div class="label">Pagato in totale</div><div class="value">{{ ps.paid_total|euro }}</div><div class="hint">{% if ps.last %}ultimo il {{ ps.last.paid_on|d }}{% else %}nessun pagamento{% endif %}</div></div>
+</div>
+
+{% if due and user.role == 'admin' %}
+<div class="pay-steps">
+  <form method="post" action="/pagamenti/sepa.xml" class="pay-step" data-confirm="Generare il file SEPA dei bonifici?" data-confirm-ok="Sì, scarica il file"
+      data-confirm-text="Il file contiene i bonifici per i {{ ps.ready }} clienti con IBAN valido ({{ ps.ready_cents|euro }}). Qui non viene registrato nessun pagamento: dopo che la banca li ha eseguiti, segnali come pagati al passo 2.{% set chg = due|selectattr('iban_changed_at')|list %}{% if chg %} ATTENZIONE: {{ chg|length }} {{ 'cliente ha' if chg|length == 1 else 'clienti hanno' }} cambiato IBAN negli ultimi 14 giorni ({{ chg|map(attribute='client.code')|join(', ') }}): verifica prima di inviare il file.{% endif %}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <span class="step-n">1</span>
+    <div class="step-body">
+      <h3>Scarica il file SEPA per la banca</h3>
+      <p>Bonifici per <b>{{ ps.ready }}</b> clienti · <b>{{ ps.ready_cents|euro }}</b>. Caricalo nell'home banking come «distinta bonifici SEPA».</p>
+      {% if not company_ready %}<p class="neg small">Prima imposta ragione sociale e IBAN aziendale in <a href="/impostazioni">Impostazioni</a>.</p>{% endif %}
+      <div class="actions"><label class="inline-label">Data esecuzione <input type="date" data-sum="Data esecuzione" name="execution_date" value="{{ today.isoformat() }}" required></label>
+        <button class="btn" {% if not company_ready or not ps.ready %}disabled{% endif %}>{{ icon('download') }}Scarica SEPA XML</button></div>
+    </div>
+  </form>
+  <div class="step-arrow" aria-hidden="true">→</div>
+  <div class="pay-step">
+    <span class="step-n">2</span>
+    <div class="step-body">
+      <h3>Segna come pagati</h3>
+      <p>Quando la banca ha eseguito i bonifici, seleziona i clienti qui sotto e registra il pagamento: il loro wallet scende di quell'importo.</p>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<section class="card tx-card" style="margin-top:1rem" id="da-pagare">
+  <div class="card-head pad-top"><h2>Da pagare · {{ due|length }}{% if dq %} <span class="small muted">({{ due_p.total }} trovati)</span>{% endif %}</h2>
+    {% if due %}<form method="get" action="#da-pagare" class="actions"><input type="search" name="dq" value="{{ dq }}" placeholder="Cerca nome o codice…" class="filter-input"><button class="btn small">Cerca</button>{% if dq %}<a class="btn small" href="?#da-pagare">Azzera</a>{% endif %}</form>{% endif %}</div>
+  {% if due %}
+  <form method="post" action="/pagamenti/segna-pagati" data-confirm="Registrare i bonifici come pagati?" data-confirm-selected="client" data-confirm-ok="Sì, registra i pagamenti"
+    data-confirm-text="Il saldo dei clienti selezionati verrà scalato e lo vedranno come pagato nella loro area. Fallo solo dopo che la banca ha eseguito i bonifici.">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if user.role == 'admin' %}<label class="check select-all"><input type="checkbox" data-check-all="client"> Seleziona tutti quelli con IBAN valido{% if due_p.pages > 1 %} in questa pagina{% endif %}</label>{% endif %}
+    <div class="due-list" id="due-list">
+      {% for d in due_p %}
+      <label class="due-row{{ ' blocked' if not d.iban_ok }}">
+        {% if user.role == 'admin' %}<input type="checkbox" name="client" value="{{ d.client.id }}" data-cents="{{ d.balance_cents }}" {% if not d.iban_ok %}disabled{% endif %} aria-label="Seleziona {{ d.client.display_name }}">{% endif %}
+        <span class="avatar sm">{{ ((d.client.first_name[:1] ~ d.client.last_name[:1]) or d.client.display_name[:2])|upper }}</span>
+        <span class="due-who"><b>{{ d.client.display_name }}</b><small class="mono">{{ d.client.code }}</small></span>
+        <span class="due-iban">{% if d.client.iban %}<span class="mono">{{ d.client.iban|iban }}</span>{% endif %}
+          {% if d.iban_changed_at %}<span class="badge BOZZA" title="Verifica con il cliente prima di pagare">IBAN cambiato dal cliente il {{ d.iban_changed_at|dt }}</span>{% endif %}
+          {% if d.iban_ok %}<span class="badge ok">IBAN ok</span>{% else %}<span class="badge err">IBAN {{ 'non valido' if d.client.iban else 'mancante' }}</span>{% endif %}</span>
+        <span class="due-bar"><i style="width:{{ (d.balance_cents * 100 / ps.max_due) if ps.max_due else 0 }}%"></i></span>
+        <span class="mc mc-wallet due-amount"><span>Da pagare</span><b>{{ d.balance_cents|euro }}</b></span>
+        <a class="btn small" href="/clienti/{{ d.client.id }}#transazioni">Wallet</a>
+      </label>
+      {% endfor %}
+    </div>
+    {{ pager(due_p, 'clienti') }}
+    {% if user.role == 'admin' %}
+    <div class="pay-bar">
+      <span class="pay-sel" data-selected-total>0 selezionati</span>
+      <label class="inline-label">Data pagamento <input type="date" name="paid_on" value="{{ today.isoformat() }}" required></label>
+      <label class="inline-label">Riferimento / CRO <input name="reference" placeholder="es. distinta SEPA 18/11"></label>
+      <button class="btn primary">Segna come pagati</button>
+    </div>
+    {% endif %}
+  </form>
+  {% else %}
+  <div class="empty">Nessun saldo da pagare: tutti i wallet sono sotto {{ threshold|euro }}.</div>
+  {% endif %}
+</section>
+
+<section class="card tx-card" style="margin-top:1rem" id="storico">
+  <div class="card-head pad-top"><h2>Storico pagamenti · {{ history.total }}</h2><a class="small" href="/movimenti?tipo=PAGAMENTO">Tutte le transazioni di pagamento →</a></div>
+  {% if history %}
+  <div class="txl">
+    {% set ns = namespace(day='') %}
+    {% for p in history %}
+    {% set dl = p.paid_on|d %}
+    {% if dl != ns.day %}{% set ns.day = dl %}<div class="txl-day"><span>Bonifici del {{ dl }}</span></div>{% endif %}
+    <div class="txl-row{{ ' row-off' if p.status != 'ESEGUITO' }}">
+      <span class="tx-ico {{ 'i-PAGAMENTO' if p.status == 'ESEGUITO' else 'i-STORNO' }}" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 10l8-6 8 6"/><path d="M6 10v8M10 10v8M14 10v8M18 10v8M4 20h16"/></svg></span>
+      <div class="txl-main">
+        <div class="txl-top"><b class="txl-kind">{{ 'Bonifico' if p.method == 'BONIFICO' else 'Pagamento' }}</b>
+          <a class="txl-client" href="/clienti/{{ p.client_id }}"><span class="avatar xs">{{ ((p.client.first_name[:1] ~ p.client.last_name[:1]) or p.client.display_name[:2])|upper }}</span>{{ p.client.display_name }}<span class="mono">{{ p.client.code }}</span></a>
+          <span class="badge {{ p.status }}">{{ p.status.lower() }}</span></div>
+        <div class="txl-desc">{% if p.reference %}rif. {{ p.reference }} · {% endif %}{{ p.iban|iban if p.iban else 'IBAN non registrato' }}{% if p.cancel_reason %} · annullato: {{ p.cancel_reason }}{% endif %}</div>
+      </div>
+      <div class="txl-time">{{ p.created_at|hm }}</div>
+      <div class="txl-amount"><b class="{{ 'neg' if p.status == 'ESEGUITO' else 'muted' }}">{{ p.amount_cents|euro }}</b><small>{{ 'pagato' if p.status == 'ESEGUITO' else 'annullato' }}</small></div>
+      <div class="txl-go"><a class="btn small" href="/clienti/{{ p.client_id }}#pagamenti">Cliente</a></div>
+    </div>
+    {% endfor %}
+  </div>
+  {{ pager(history, 'pagamenti') }}
+  {% else %}<div class="empty">Nessun pagamento registrato.</div>{% endif %}
+</section>
+{% endblock %}

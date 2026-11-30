@@ -1,0 +1,54 @@
+{% macro tx_icon(t) -%}
+{% set k = t.kind %}{% set neg = (t.amount_cents or 0) < 0 %}
+<span class="tx-ico i-{{ 'RETT_NEG' if k == 'RETTIFICA' and neg else k }}" aria-hidden="true"><svg viewBox="0 0 24 24">
+{% if k == 'ACCREDITO' %}<path d="M12 4v12M6 10l6 6 6-6"/><path d="M5 20h14"/>
+{% elif k == 'PAGAMENTO' %}<path d="M4 10l8-6 8 6"/><path d="M6 10v8M10 10v8M14 10v8M18 10v8M4 20h16"/>
+{% elif k == 'STORNO' %}<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>
+{% elif k == 'RETTIFICA' and neg %}<path d="M5 12h14"/><circle cx="12" cy="12" r="9"/>
+{% elif k == 'RETTIFICA' %}<path d="M12 7v10M7 12h10"/><circle cx="12" cy="12" r="9"/>
+{% elif k == 'ASSEGNAZIONE' %}<circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/>
+{% elif k == 'RETTIFICA_IBRU' %}<circle cx="12" cy="12" r="8"/><path d="M9 10l3-3 3 3M15 14l-3 3-3-3"/>
+{% elif k == 'REVOCA' %}<circle cx="12" cy="12" r="8"/><path d="M8 12h8"/>
+{% endif %}</svg></span>
+{%- endmacro %}
+
+{% macro tx_label(t) -%}
+{% if t.kind == 'RETTIFICA' %}{{ 'Storno manuale' if (t.amount_cents or 0) < 0 else 'Accredito manuale' }}{% else %}{{ t.label }}{% endif %}
+{%- endmacro %}
+
+{% macro tx_table(rows, show_client=True, storno_base=None, links=True) -%}
+{% if rows %}
+<div class="txl">
+  {% set ns = namespace(day='') %}
+  {% for t in rows %}
+  {% set dl = t.at|day %}
+  {% if dl != ns.day %}{% set ns.day = dl %}<div class="txl-day"><span>{{ dl }}</span></div>{% endif %}
+  <div class="txl-row k-{{ t.kind }}">
+    {{ tx_icon(t) }}
+    <div class="txl-main">
+      <div class="txl-top">
+        <b class="txl-kind">{{ tx_label(t) }}</b>
+        {% if show_client and t.client %}<a class="txl-client" href="/clienti/{{ t.client.id }}"><span class="avatar xs">{{ ((t.client.first_name[:1] ~ t.client.last_name[:1]) or t.client.display_name[:2])|upper }}</span>{{ t.client.display_name }}<span class="mono">{{ t.client.code }}</span></a>{% endif %}
+      </div>
+      <div class="txl-desc">{{ t.description }}</div>
+    </div>
+    <div class="txl-time">{{ t.at|hm }}</div>
+    <div class="txl-amount">
+      {% if t.amount_cents is not none %}
+        <b class="{{ 'pos' if t.amount_cents > 0 else 'neg' }}">{{ t.amount_cents|euro(sign=True) }}</b>
+        <small>saldo {{ t.balance_cents|euro }}</small>
+      {% else %}
+        <b class="{{ 'ibru-pos' if t.units > 0 else 'neg' }}">{{ '%+d'|format(t.units) }} IBRU</b>
+        <small>totale {{ t.units_after|num }} IBRU</small>
+      {% endif %}
+    </div>
+    {% if links %}<div class="txl-go">
+      {% if t.distribution_id %}<a class="btn small" href="/distribuzioni/{{ t.distribution_id }}" title="Apri la distribuzione">Distribuzione</a>{% endif %}
+      {% if storno_base and t.kind == 'ACCREDITO' %}<a class="btn small ghost-danger" href="{{ storno_base }}?op=storno&importo={{ '%.2f'|format(t.amount_cents / 100)|replace('.', ',') }}&motivo={{ ('correzione ' ~ t.description)|urlencode }}#operazione" title="Prepara uno storno di questo accredito">Storna</a>{% endif %}
+      {% if show_client and t.client and not t.distribution_id %}<a class="btn small" href="/clienti/{{ t.client.id }}#transazioni" title="Wallet del cliente">Wallet</a>{% endif %}
+    </div>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% else %}<div class="empty">Nessuna transazione</div>{% endif %}
+{%- endmacro %}
