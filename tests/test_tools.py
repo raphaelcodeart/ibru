@@ -79,7 +79,7 @@ def test_every_page_renders(db, monkeypatch):
     a, _ = _seed(db)
     u = db.get(User, 1)
     u.password_hash = hasher.hash("adminpassword1")
-    a.email, a.password_hash = "alfa@test", hasher.hash("clientpassword1")
+    a.email, a.mamify_id = "alfa@test", "m-alfa"
     db.commit()
     engine = create_engine(URL)
     from sqlalchemy.orm import sessionmaker
@@ -89,8 +89,17 @@ def test_every_page_renders(db, monkeypatch):
 
     def login(email, pw):
         c.cookies.clear()
-        tok = re.search(r'name="csrf" value="([^"]+)"', c.get("/login").text).group(1)
+        tok = re.search(r'name="csrf" value="([^"]+)"', c.get("/admin").text).group(1)
         return c.post("/login", data={"csrf": tok, "email": email, "password": pw}, follow_redirects=False)
+
+    def mamify_login(mamify_id):
+        from app.services import clients as csvc
+        from app.services import mamify
+        c.cookies.clear()
+        state = re.search(r"state=([^&]+)", c.get("/accedi-mamify", follow_redirects=False).headers["location"]).group(1)
+        monkeypatch.setattr(mamify, "exchange_code", lambda code, verifier: "tok")
+        monkeypatch.setattr(mamify, "fetch_profile", lambda token: csvc.MamifyProfile(mamify_id=mamify_id))
+        return c.get(f"/auth/mamify/callback?code=x&state={state}", follow_redirects=False)
 
     assert login("a@test", "adminpassword1").headers["location"] == "/"
     for url in ["/", "/statistiche", "/simulatore", "/simulatore?importo=1.000,00", "/simulatore?valore=2,5",
@@ -110,7 +119,9 @@ def test_every_page_renders(db, monkeypatch):
                 "/simulatore.xlsx?importo=100,00", "/simulatore.xlsx?importo=100,00&attesa="]:
         r = c.get(url)
         assert r.status_code == 200 and r.content[:2] == b"PK", url   # a real xlsx (zip)
-    assert login("alfa@test", "clientpassword1").headers["location"] == "/area"
+    for url in ["/login", "/registrati", "/admin"]:
+        assert "Mamify" in TestClient(app, base_url="https://testserver").get(url).text
+    assert mamify_login("m-alfa").headers["location"] == "/area"
     for url in ["/area", "/area/distribuzioni", "/area/wallet", "/area/profilo", "/area/estratto",
                 "/area/wallet?page=9", "/area/distribuzioni?p=4"]:
         r = c.get(url)
@@ -168,7 +179,8 @@ def test_manual_wallet_operations(db):
 def test_simulation_what_if_pending(db):
     from app.services import clients, simulation
     _seed(db)
-    p = clients.register(db, clients.ClientInput(first_name="P", last_name="Attesa", email="p@test.it"), password_hash="h")
+    p, _ = clients.mamify_login(db, clients.MamifyProfile(mamify_id="m-p", first_name="P", last_name="Attesa",
+                                                          email="p@test.it"))
     db.commit()
     sim = simulation.run(db, 10_000, include_carry=False, pending_units=10)
     assert sim.total_units == 20 and sim.hypothetical_clients == 1

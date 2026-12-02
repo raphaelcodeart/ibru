@@ -3,8 +3,9 @@
 Gestione del **revenue sharing IBRU**: IBRU assegnate gratuitamente ai clienti che hanno
 subito perdite con TenTrade, e distribuzione mensile degli utili.
 
-- I clienti si registrano da soli su /registrati (nome, cognome, email, telefono facoltativo; partono
-  con 0 IBRU) e hanno la loro area su /area: panoramica con grafici, distribuzioni, pagamenti, profilo.
+- I clienti entrano e si registrano solo con "Accedi/Registrati con Mamify" (/login, /registrati):
+  IBRU riceve da Mamify nome, cognome, email, telefono e codice invito; i nuovi partono
+  con 0 IBRU e hanno la loro area su /area: panoramica con grafici, distribuzioni, pagamenti, profilo.
   Ai clienti non vengono mai mostrati i totali aziendali (utile o IBRU totali), solo il valore di 1 IBRU.
 - Admin con menu a sinistra: Panoramica (da fare, strumenti rapidi), Statistiche, Clienti, Da assegnare,
   Simulatore (riparto di un importo tra i clienti, calcolo inverso, crea bozza), Distribuzioni, Pagamenti,
@@ -60,13 +61,16 @@ pubblicata da Caddy (`/etc/caddy/sites/ibru.caddy`). Dominio:
 https://ibruapp.mamify.ai
 
 ## Sicurezza (revisione 22/11/2026)
-- Sessione: cookie firmato con token HMAC (password + epoca account); "Esci" invalida tutte le sessioni
+- Sessione: cookie firmato (SameSite=Lax, serve al ritorno da Mamify) con token HMAC (password admin
+  o account Mamify del cliente + epoca account); "Esci" invalida tutte le sessioni
   dell'account; scadenza per inattività 1 h staff / 2 h clienti.
-- Login: blocco 15 min dopo 5 errori (staff e clienti), limite per IP, stesso messaggio per email
+- Login admin su /admin: blocco 15 min dopo 5 errori, limite per IP, stesso messaggio per email
   inesistente e password errata.
 - Wallet: annullo pagamento, storno, rettifiche IBRU e bozze con lock di riga (niente doppi click);
   lo storno manuale non può superare il saldo; importi max 1 miliardo, niente NaN/esponenti.
-- IBAN: il cliente lo cambia solo con la password attuale; cambi degli ultimi 14 giorni evidenziati
+- Accedi con Mamify: OAuth 2.0 con PKCE e state monouso (scade in 15 min); una scheda esistente con la
+  stessa email si collega solo se Mamify dice che l'email è confermata.
+- IBAN: il cliente lo cambia solo entro 15 minuti da un accesso con Mamify; cambi degli ultimi 14 giorni evidenziati
   in Pagamenti e nella conferma del file SEPA.
 - Export CSV/Excel protetti da formula injection; redirect solo verso percorsi interni.
 - Errori sempre come pagina (mai JSON tecnico); 500 registrati nei log del container.

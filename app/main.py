@@ -11,13 +11,13 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import get_settings
 from app.db import SessionLocal
-from app.routes import auth, clients, dashboard, distributions, payments, portal, settings, tools
+from app.routes import auth, clients, dashboard, distributions, mamify, payments, portal, settings, tools
 from app.web import NotAuthenticated, check_csrf, redirect, templates
 
 cfg = get_settings()
 app = FastAPI(title="IBRU", docs_url=None, redoc_url=None, openapi_url=None, dependencies=[Depends(check_csrf)])
 app.add_middleware(SessionMiddleware, secret_key=cfg.session_secret, session_cookie="ibru_session",
-                   max_age=12 * 3600, same_site="strict", https_only=cfg.cookie_secure)
+                   max_age=12 * 3600, same_site="lax", https_only=cfg.cookie_secure)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
 
@@ -92,5 +92,5 @@ def favicon() -> HTMLResponse:
     return redirect("/static/favicon.png")
 
 
-for module in (auth, portal, dashboard, clients, distributions, payments, settings, tools):
+for module in (auth, mamify, portal, dashboard, clients, distributions, payments, settings, tools):
     app.include_router(module.router)

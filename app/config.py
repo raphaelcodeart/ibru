@@ -12,6 +12,14 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     app_name: str = "IBRU"
     timezone: str = "Europe/Rome"
+    # "Accedi con Mamify" (OAuth 2.0 authorization code + PKCE). The app's address must be
+    # listed in Mamify > Impostazioni > App > Accedi con Mamify > "Web app autorizzate".
+    public_url: str = "https://ibruapp.mamify.ai"
+    mamify_authorize_url: str = "https://www.mamify.app/m/mamify/sso/authorize"
+    mamify_token_url: str = "https://www.mamify.app/m/api/plugins/mamify/sso/token"
+    mamify_userinfo_url: str = "https://www.mamify.app/m/api/plugins/mamify/sso/userinfo"
+    # Empty = the app's address with the final slash (what is written in Mamify).
+    mamify_client_id: str = ""
 
 
 @lru_cache

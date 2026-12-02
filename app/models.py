@@ -80,6 +80,10 @@ class Client(Base):
     failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     locked_until: Mapped[datetime | None]
     session_epoch: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # "Accedi con Mamify": the Mamify account this client logs in with (the only way in).
+    mamify_id: Mapped[str | None] = mapped_column(String(64))
+    mamify_invite_code: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    mamify_email_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
 
@@ -92,11 +96,12 @@ class Client(Base):
         # One login per email.
         Index("uq_clients_login_email", text("lower(email)"), unique=True,
               postgresql_where=text("password_hash IS NOT NULL")),
+        Index("uq_clients_mamify_id", "mamify_id", unique=True, postgresql_where=text("mamify_id IS NOT NULL")),
     )
 
     @property
     def can_login(self) -> bool:
-        return bool(self.password_hash)
+        return bool(self.mamify_id)
 
     @property
     def display_name(self) -> str:

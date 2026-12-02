@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 URL = os.environ.get("TEST_DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(not URL.rstrip("/").endswith("_test"), reason="TEST_DATABASE_URL (…_test) not set")
 
-ADMIN_PW, CLIENT_PW = "adminpassword1", "clientpassword1"
+ADMIN_PW = "adminpassword1"
 IBAN_A = "IT60X0542811101000000123456"
 IBAN_B = "IT07X0542811101000000654321"
 
@@ -38,7 +38,7 @@ def env(monkeypatch):
         db.commit()
         a = clients.create(db, clients.ClientInput(last_name="Alfa", email="alfa@test.it", loss_cents=500_000,
                                                    iban=IBAN_A), grant_units=True, user_id=1)
-        a.password_hash = hasher.hash(CLIENT_PW)
+        a.mamify_id = "m-alfa"
         db.commit()
         d = distributions.create_draft(db, period=date(2026, 9, 1), profit_cents=100_000, note="", user_id=1)
         db.commit()
@@ -56,12 +56,30 @@ def _client():
     return TestClient(app, base_url="https://testserver")
 
 
-def _csrf(c, url="/login"):
+def _csrf(c, url="/admin"):
     return re.search(r'name="csrf" value="([^"]+)"', c.get(url).text).group(1)
 
 
 def _login(c, email, pw):
     return c.post("/login", data={"csrf": _csrf(c), "email": email, "password": pw}, follow_redirects=False)
+
+
+def _mamify(c, monkeypatch, profile=None, **kw):
+    """Runs the whole "Accedi con Mamify" round trip with Mamify's answers faked."""
+    from app.services import clients, mamify
+    profile = profile or clients.MamifyProfile(**({"mamify_id": "m-alfa"} | kw))
+    r = c.get("/accedi-mamify", follow_redirects=False)
+    state = re.search(r"[?&]state=([^&]+)", r.headers["location"]).group(1)
+    seen = {}
+
+    def exchange(code, verifier):
+        seen["verifier"] = verifier
+        return "token"
+    monkeypatch.setattr(mamify, "exchange_code", exchange)
+    monkeypatch.setattr(mamify, "fetch_profile", lambda token: profile)
+    r = c.get(f"/auth/mamify/callback?code=abc&state={state}", follow_redirects=False)
+    r.seen = seen
+    return r
 
 
 # --- input that used to crash or leak framework details ----------------------
@@ -89,17 +107,80 @@ def test_money_parser_rejects_tricks():
             parse_euro(raw)
 
 
-def test_long_and_hostile_registration_is_refused_cleanly(env):
+def test_mamify_authorize_request_uses_pkce(env):
+    import base64
+    import hashlib
+    from urllib.parse import parse_qs, urlparse
     c = _client()
-    tok = _csrf(c, "/registrati")
-    base = {"csrf": tok, "first_name": "Mario", "last_name": "Rossi", "email": "mario@test.it", "phone": "333",
-            "password": "password-lunga-1", "confirm": "password-lunga-1", "privacy": "1"}
-    r = c.post("/registrati", data=base | {"last_name": "R" * 5000})
-    assert r.status_code == 200 and "massimo 100 caratteri" in r.text
-    r = c.post("/registrati", data=base | {"email": "non-una-email"})
-    assert r.status_code == 200 and "Email non valida" in r.text
-    r = c.post("/registrati", data=base | {"password": "x" * 300, "confirm": "x" * 300})
-    assert "troppo lunga" in r.text
+    r = c.get("/accedi-mamify", follow_redirects=False)
+    url = urlparse(r.headers["location"])
+    q = {k: v[0] for k, v in parse_qs(url.query).items()}
+    assert url.netloc == "www.mamify.app" and url.path == "/m/mamify/sso/authorize"
+    assert q["response_type"] == "code" and q["code_challenge_method"] == "S256"
+    assert q["redirect_uri"] == "https://ibruapp.mamify.ai/auth/mamify/callback"
+    assert len(q["state"]) >= 20 and len(q["code_challenge"]) == 43
+
+
+def test_mamify_registration_and_login(env, monkeypatch):
+    db, a = env
+    from app.models import Client
+    from app.services import clients
+    c = _client()
+    p = clients.MamifyProfile(mamify_id="m-new", first_name="Mario", last_name="Rossi", email="Mario@Test.it",
+                              phone="333 1234567", invite_code="INV42", email_verified=True)
+    r = _mamify(c, monkeypatch, p)
+    assert r.status_code == 303 and r.headers["location"] == "/area"
+    assert len(r.seen["verifier"]) >= 43
+    mario = db.scalar(select(Client).where(Client.mamify_id == "m-new"))
+    assert mario.email == "mario@test.it" and mario.phone == "333 1234567" and mario.mamify_invite_code == "INV42"
+    assert c.get("/area").status_code == 200
+    # an admin-created client with the same (confirmed) email gets linked, not duplicated
+    c2 = _client()
+    a.mamify_id = None
+    db.commit()
+    r = _mamify(c2, monkeypatch, clients.MamifyProfile(mamify_id="m-alfa2", first_name="A", last_name="Alfa",
+                                                       email="alfa@test.it", email_verified=False))
+    assert r.headers["location"] == "/login"           # unconfirmed email: no takeover
+    db.refresh(a)
+    assert a.mamify_id is None
+    r = _mamify(c2, monkeypatch, clients.MamifyProfile(mamify_id="m-alfa2", first_name="A", last_name="Alfa",
+                                                       email="alfa@test.it", email_verified=True))
+    assert r.headers["location"] == "/area"
+    db.refresh(a)
+    assert a.mamify_id == "m-alfa2" and a.last_name == "Alfa"
+    assert db.scalar(select(func.count()).select_from(Client)) == 2
+
+
+def test_mamify_callback_rejects_forged_or_replayed_state(env, monkeypatch):
+    from app.services import mamify
+    monkeypatch.setattr(mamify, "exchange_code", lambda *a: pytest.fail("must not call Mamify"))
+    c = _client()
+    r = c.get("/auth/mamify/callback?code=abc&state=inventato", follow_redirects=False)
+    assert r.headers["location"] == "/login"
+    c.get("/accedi-mamify", follow_redirects=False)
+    r = c.get("/auth/mamify/callback?code=abc&state=sbagliato", follow_redirects=False)
+    assert r.headers["location"] == "/login"
+    assert "cid" not in str(c.cookies)  # never logged in
+    r = c.get("/area", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/login"
+
+
+def test_mamify_profile_parsing():
+    from app.services.mamify import parse_profile
+    p = parse_profile({"sub": 17, "given_name": "Anna", "family_name": "Verdi", "email": "a@x.it",
+                       "phone_number": "+39 1", "invite_code": "ABC", "email_verified": True})
+    assert (p.mamify_id, p.first_name, p.last_name, p.phone, p.invite_code, p.email_verified) == \
+        ("17", "Anna", "Verdi", "+39 1", "ABC", True)
+    p = parse_profile({"user": {"id": "u1", "first_name": "B", "last_name": "C", "email": "b@x.it",
+                                "phone": "2", "email_confirmed": "false"}})
+    assert (p.mamify_id, p.first_name, p.email_verified) == ("u1", "B", False)
+
+
+def test_old_password_pages_are_gone(env):
+    c = _client()
+    assert c.post("/registrati", data={"first_name": "x"}).status_code in (400, 405)
+    assert c.post("/area/password", data={"new": "x"}).status_code in (400, 404, 405)
+    assert _login(c, "alfa@test.it", "qualsiasi-password").status_code == 200   # clients cannot use /login
 
 
 def test_csrf_is_required(env):
@@ -144,9 +225,9 @@ def test_idle_session_expires(env, monkeypatch):
     assert r.status_code == 303
 
 
-def test_client_cannot_reach_staff_pages(env):
+def test_client_cannot_reach_staff_pages(env, monkeypatch):
     c = _client()
-    assert _login(c, "alfa@test.it", CLIENT_PW).headers["location"] == "/area"
+    assert _mamify(c, monkeypatch).headers["location"] == "/area"
     for url in ["/", "/clienti", "/pagamenti", "/movimenti", "/simulatore", "/clienti/export.xlsx", "/registro"]:
         r = c.get(url, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"].endswith("/area"), url
@@ -154,17 +235,6 @@ def test_client_cannot_reach_staff_pages(env):
     r = c.post("/movimenti/operazione", data={"csrf": tok, "cliente": "1", "op": "accredito", "importo": "1000",
                                               "motivo": "x"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].endswith("/area")
-
-
-def test_client_account_lockout(env):
-    db, a = env
-    c = _client()
-    for _ in range(5):
-        assert "non corretti" in _login(c, "alfa@test.it", "sbagliata").text
-    r = _login(c, "alfa@test.it", CLIENT_PW)          # right password, but locked now
-    assert r.status_code == 200 and "Troppi tentativi" in r.text
-    db.refresh(a)
-    assert a.locked_until is not None
 
 
 def test_unknown_and_wrong_password_look_the_same(env):
@@ -176,15 +246,23 @@ def test_unknown_and_wrong_password_look_the_same(env):
 
 # --- wallet ---------------------------------------------------------------------
 
-def test_client_needs_password_to_change_iban(env):
+def test_client_needs_fresh_mamify_login_to_change_iban(env, monkeypatch):
     db, a = env
+    from app import web
     c = _client()
-    _login(c, "alfa@test.it", CLIENT_PW)
+    _mamify(c, monkeypatch)
     tok = _csrf(c, "/area/profilo")
-    c.post("/area/dati", data={"csrf": tok, "phone": "1", "iban": IBAN_B, "current": ""})
+    real = web.time.time
+    monkeypatch.setattr(web.time, "time", lambda: real() + 20 * 60)   # logged in 20 minutes ago
+    c.get("/area/profilo")
+    c.post("/area/dati", data={"csrf": tok, "phone": "1", "iban": IBAN_B})
     db.refresh(a)
     assert a.iban == IBAN_A
-    c.post("/area/dati", data={"csrf": tok, "phone": "1", "iban": IBAN_B, "current": CLIENT_PW})
+    assert "Conferma con Mamify" in c.get("/area/profilo").text
+    monkeypatch.setattr(web.time, "time", real)
+    _mamify(c, monkeypatch)                                            # confirmed again with Mamify
+    tok = _csrf(c, "/area/profilo")
+    c.post("/area/dati", data={"csrf": tok, "phone": "1", "iban": IBAN_B})
     db.refresh(a)
     assert a.iban == IBAN_B
     # the change is flagged on the payments page

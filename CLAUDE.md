@@ -45,6 +45,11 @@ Seguire `docs/INSTALLAZIONE.md` nell'ordine. In sintesi:
 - Parole: "revenue sharing", mai "quote". Le azioni importanti dell'admin chiedono sempre una conferma con riepilogo.
 - Il simulatore non deve mai scrivere nel database.
 - Il sito marketing ibru.mamify.ai è su un altro server: non toccarlo (da qui se ne copia solo lo stile).
-- Non c'è un server di posta: l'app non manda email. Le password dei clienti le reimposta l'admin
-  dalla scheda del cliente, quelle degli admin si reimpostano con `python -m app.cli reset-password`.
+- I clienti entrano **solo con "Accedi/Registrati con Mamify"** (OAuth 2.0 + PKCE, `app/services/mamify.py`,
+  `app/routes/mamify.py`; indirizzi in `app/config.py`, sovrascrivibili da `.env`). Niente password dei clienti in IBRU:
+  il cliente è legato a `clients.mamify_id`; una scheda esistente con la stessa email si collega solo se Mamify dice
+  che l'email è confermata. Cambio IBAN solo entro 15 minuti da un accesso Mamify. Gli admin entrano da `/admin`
+  con email e password (`python -m app.cli reset-password`). Sul lato Mamify l'indirizzo dell'app va in
+  Impostazioni > App > Accedi con Mamify > "Web app autorizzate".
+- Non c'è un server di posta: l'app non manda email.
 - Su git non vanno mai `.env`, `backups/` o dump con dati veri. `db/schema.sql` contiene solo la struttura.

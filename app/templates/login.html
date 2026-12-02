@@ -6,16 +6,11 @@
 {% include "_auth_intro.html" %}
 <div class="auth-card">
   <h2>Accedi</h2>
-  <p class="muted">Entra nella tua area IBRU.</p>
-  {% if error %}<div class="error-box" role="alert">{{ error }}</div>{% endif %}
-  <form method="post" action="/login" class="stack">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Email <input type="email" name="email" value="{{ email or '' }}" autocomplete="username" required autofocus></label>
-    <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
-    <button class="btn primary block" type="submit">Accedi</button>
-  </form>
+  <p class="muted">Entra nella tua area IBRU con il tuo account Mamify.</p>
+  {% include "_mamify_button.html" %}
+  <p class="hint auth-note">Usi la stessa email e la stessa password di Mamify.</p>
   <div class="auth-divider"><span>Nuovo su IBRU?</span></div>
-  <a class="btn register block" href="/registrati">Crea il tuo account <span aria-hidden="true">→</span></a>
-  <p class="hint auth-note">La registrazione è gratuita e richiede un minuto.</p>
+  <a class="btn register block" href="/registrati">Registrati con Mamify <span aria-hidden="true">→</span></a>
+  <p class="auth-switch"><a class="muted" href="/admin">Accesso amministratori</a></p>
 </div>
 {% endblock %}

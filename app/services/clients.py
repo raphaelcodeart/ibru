@@ -148,36 +148,77 @@ def adjust_units(db: Session, client: Client, *, units: int, reason: str, user_i
     core.audit(db, user_id, "ibru.rettifica", "client", client.id, ip=ip, ibru=units, motivo=reason)
 
 
-# --- self-registration -------------------------------------------------------
+# --- "Accedi con Mamify" ------------------------------------------------------
 
-MIN_PASSWORD = 10
+@dataclass
+class MamifyProfile:
+    """The client as Mamify describes them after they logged in there."""
+    mamify_id: str
+    first_name: str = ""
+    last_name: str = ""
+    email: str = ""
+    phone: str = ""
+    invite_code: str = ""
+    email_verified: bool = False
 
 
-def register(db: Session, data: ClientInput, *, password_hash: str, ip: str = "") -> Client:
-    """A person signs up from the public page. They start with 0 IBRU: an
-    administrator assigns them later."""
+def mamify_login(db: Session, p: MamifyProfile, *, ip: str = "") -> tuple[Client, bool]:
+    """Finds (or creates) the client of a Mamify account. Returns (client, created).
+
+    1. Already linked: the same Mamify account always opens the same client.
+    2. Not linked yet but a client with that email exists (added by an admin, imported
+       from CSV): linked to it, but only if Mamify says the email is confirmed;
+       otherwise anybody could open a Mamify account with someone else's email.
+    3. Otherwise a new client, with 0 IBRU: an administrator assigns them later.
+    """
+    mid = (p.mamify_id or "").strip()[:64]
+    if not mid:
+        raise ClientError("Mamify non ha inviato l'identificativo dell'account")
+    data = ClientInput(first_name=p.first_name, last_name=p.last_name, email=p.email, phone=p.phone)
     data.clean()
-    if not data.first_name or not data.last_name:
-        data.errors.append("Inserisci nome e cognome")
-    if not data.email:
-        data.errors.append("Inserisci l'email")
-    if data.errors:
-        raise ClientError("; ".join(dict.fromkeys(data.errors)))
-    if db.scalar(select(User.id).where(func.lower(User.email) == data.email)):
-        raise ClientError("Questa email non può essere usata per la registrazione")
-    dup = find_duplicate(db, data)
-    if dup and dup.can_login:
-        raise ClientError("Email già registrata: accedi con le tue credenziali")
-    if dup:
-        raise ClientError("Risulti già tra i nostri clienti: contatta l'amministratore per attivare l'accesso")
+    invite = " ".join(str(p.invite_code or "").split())[:64]
     now = utcnow()
-    client = Client(code=core.next_client_code(db), loss_cents=0, password_hash=password_hash,
-                    registered_at=now, **{f: getattr(data, f) for f in FIELDS})
-    db.add(client)
-    db.flush()
-    core.audit(db, None, "cliente.registrazione", "client", client.id, ip=ip, codice=client.code,
-               email=client.email)
-    return client
+
+    client = db.scalar(select(Client).where(Client.mamify_id == mid))
+    created = False
+    if client is None:
+        if not data.email or not _EMAIL.match(data.email):
+            raise ClientError("Il tuo account Mamify non ha un'email valida: aggiungila su Mamify e riprova")
+        if db.scalar(select(User.id).where(func.lower(User.email) == data.email)):
+            raise ClientError("Questa email non può essere usata per l'area clienti")
+        client = db.scalar(select(Client).where(func.lower(Client.email) == data.email).order_by(Client.id).limit(1))
+        if client is not None:
+            if client.mamify_id:
+                raise ClientError("Questa email è già collegata a un altro account Mamify: contattaci")
+            if not p.email_verified:
+                raise ClientError("Risulti già tra i nostri clienti: conferma prima la tua email su Mamify, "
+                                  "poi accedi di nuovo")
+            client.mamify_id = mid
+            client.registered_at = client.registered_at or now
+            core.audit(db, None, "cliente.collegato_mamify", "client", client.id, ip=ip, email=data.email)
+        else:
+            if data.errors or not data.first_name or not data.last_name:
+                raise ClientError("Il tuo account Mamify non ha nome e cognome: completali su Mamify e riprova")
+            client = Client(code=core.next_client_code(db), loss_cents=0, mamify_id=mid, registered_at=now,
+                            first_name=data.first_name, last_name=data.last_name, email=data.email,
+                            phone=data.phone if len(data.phone) <= MAX_LEN["phone"] else "")
+            db.add(client)
+            db.flush()
+            created = True
+            core.audit(db, None, "cliente.registrazione", "client", client.id, ip=ip, codice=client.code,
+                       email=client.email, via="mamify")
+    # Fill what is still empty; what the client or the admin wrote here is never overwritten.
+    for f in ("first_name", "last_name", "phone"):
+        value = getattr(data, f)
+        if value and not getattr(client, f) and len(value) <= MAX_LEN[f]:
+            setattr(client, f, value)
+    if invite:
+        client.mamify_invite_code = invite
+    client.mamify_email_verified = bool(p.email_verified)
+    client.failed_logins, client.locked_until = 0, None
+    client.last_login_at = now
+    core.audit(db, None, "accesso_cliente", "client", client.id, ip=ip, via="mamify")
+    return client, created
 
 
 def update_own_contacts(db: Session, client: Client, *, phone: str, iban: str | None = None,
@@ -218,7 +259,7 @@ def pending_query():
     """Registered clients still waiting for their IBRU."""
     with_units = (select(UnitAssignment.client_id).group_by(UnitAssignment.client_id)
                   .having(func.sum(UnitAssignment.units) > 0))
-    return select(Client).where(Client.password_hash.is_not(None), Client.active.is_(True),
+    return select(Client).where(Client.mamify_id.is_not(None), Client.active.is_(True),
                                 Client.id.not_in(with_units))
 
 

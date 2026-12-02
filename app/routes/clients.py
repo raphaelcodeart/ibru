@@ -261,24 +261,6 @@ def adjust(client_id: int, request: Request, units: str = Form("0"), reason: str
     return redirect(f"/clienti/{c.id}")
 
 
-@router.post("/{client_id}/password")
-def set_client_password(client_id: int, request: Request, new: str = Form(""), user: User = Depends(admin_user),
-                        db: Session = Depends(get_db)):
-    from app.routes.auth import hasher
-    c = _get(db, client_id)
-    if not c.can_login:
-        flash(request, "Questo cliente non ha un accesso all'area clienti", "err")
-    elif len(new) < svc.MIN_PASSWORD or len(new) > 256:
-        flash(request, f"La password deve avere tra {svc.MIN_PASSWORD} e 256 caratteri", "err")
-    else:
-        c.password_hash = hasher.hash(new)
-        c.failed_logins, c.locked_until = 0, None   # the admin's reset also unlocks the account
-        core.audit(db, user.id, "cliente.password_reimpostata", "client", c.id, ip=client_ip(request))
-        db.commit()
-        flash(request, "Nuova password impostata: comunicala al cliente")
-    return redirect(f"/clienti/{c.id}")
-
-
 @router.post("/{client_id}/stato")
 def toggle_active(client_id: int, request: Request, user: User = Depends(admin_user), db: Session = Depends(get_db)):
     c = _get(db, client_id)

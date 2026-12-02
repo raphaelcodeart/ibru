@@ -176,18 +176,23 @@ def test_sepa_file(db):
 def test_self_registration_then_admin_assigns(db):
     from app.services import clients, core, distributions
 
-    data = clients.ClientInput(first_name="Anna", last_name="Verdi", email="Anna@Example.com")
-    anna = clients.register(db, data, password_hash="h")
+    prof = clients.MamifyProfile(mamify_id="m-anna", first_name="Anna", last_name="Verdi", email="Anna@Example.com",
+                                 email_verified=True)
+    anna, created = clients.mamify_login(db, prof)
     db.commit()
+    assert created
     assert anna.code.startswith("IBR-") and anna.email == "anna@example.com" and anna.can_login
     assert core.client_units(db, anna.id) == 0
     assert db.scalars(clients.pending_query()).all() == [anna]
 
-    # Same email again is refused.
+    # Same email from another Mamify account is refused; the same account opens the same client.
     with pytest.raises(clients.ClientError):
-        clients.register(db, clients.ClientInput(first_name="A", last_name="V", email="ANNA@example.com"),
-                         password_hash="h")
+        clients.mamify_login(db, clients.MamifyProfile(mamify_id="m-altro", first_name="A", last_name="V",
+                                                       email="ANNA@example.com", email_verified=True))
     db.rollback()
+    again, created = clients.mamify_login(db, prof)
+    db.commit()
+    assert again.id == anna.id and not created
 
     # The admin assigns 4 IBRU: first assignment is an ASSEGNAZIONE, then she leaves the pending list.
     clients.adjust_units(db, anna, units=4, reason="Assegnazione iniziale", user_id=1)

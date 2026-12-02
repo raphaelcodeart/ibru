@@ -68,7 +68,8 @@
       <dt>Telefono</dt><dd>{{ c.phone or '—' }}</dd>
       <dt>IBAN</dt><dd class="mono">{{ c.iban|iban if c.iban else '—' }}{% if iban_change %}<br><span class="badge BOZZA" title="Prima: {{ iban_change.detail.get('prima') or 'nessuno' }}">cambiato dal cliente il {{ iban_change.created_at|dt }}</span>{% endif %}</dd>
       <dt>{{ 'Registrato' if c.registered_at else 'Inserito' }}</dt><dd>{{ (c.registered_at or c.created_at)|dt }}</dd>
-      <dt>Area clienti</dt><dd>{% if c.can_login %}attiva{% if c.last_login_at %} · ultimo accesso {{ c.last_login_at|dt }}{% endif %}{% else %}<span class="muted">nessun accesso</span>{% endif %}</dd>
+      <dt>Area clienti</dt><dd>{% if c.can_login %}attiva con Mamify{% if not c.mamify_email_verified %} <span class="badge BOZZA" title="Il cliente non ha ancora confermato l'email su Mamify">email non confermata</span>{% endif %}{% if c.last_login_at %} · ultimo accesso {{ c.last_login_at|dt }}{% endif %}{% else %}<span class="muted">non ha ancora fatto l'accesso con Mamify</span>{% endif %}</dd>
+      {% if c.mamify_invite_code %}<dt>Codice invito Mamify</dt><dd class="mono">{{ c.mamify_invite_code }}</dd>{% endif %}
       {% if c.notes %}<dt>Note</dt><dd style="white-space:pre-line">{{ c.notes }}</dd>{% endif %}
     </dl>
   </section>
@@ -109,16 +110,6 @@
       <div><button class="btn primary">Registra pagamento</button></div>
     </form>
   </details>
-  {% if c.can_login %}
-  <details class="box">
-    <summary>Reimposta password dell'area clienti</summary>
-    <form method="post" action="/clienti/{{ c.id }}/password" class="actions" data-confirm="Cambiare la password di {{ c.display_name }}?" data-confirm-ok="Sì, imposta la password" data-confirm-text="La vecchia password non funzionerà più: comunica tu la nuova al cliente.">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input name="new" minlength="10" required placeholder="nuova password (min 10 caratteri)" style="max-width:22rem" autocomplete="off">
-      <button class="btn">Imposta</button>
-    </form>
-  </details>
-  {% endif %}
   <details class="box">
     <summary>Rettifica IBRU</summary>
     <form method="post" action="/clienti/{{ c.id }}/ibru" class="stack" data-confirm="Rettificare le IBRU di {{ c.display_name }}?" data-confirm-ok="Sì, registra la rettifica" data-confirm-text="Cambia la sua parte dalle prossime distribuzioni. Le distribuzioni già confermate non cambiano.">

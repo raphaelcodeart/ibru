@@ -1,5 +1,5 @@
 -- IBRU: struttura del database (solo schema, nessun dato).
--- Generato da scripts/dump-schema.sh il 2026-11-30T15:03Z, migrazione Alembic: 0003
+-- Generato da scripts/dump-schema.sh il 2026-12-02T23:48Z, migrazione Alembic: 0004
 -- Riferimento/modello: in un'installazione normale lo schema lo crea Alembic all'avvio.
 -- Uso manuale su database VUOTO: psql -U ibru -d ibru -f db/schema.sql
 
@@ -96,6 +96,9 @@ CREATE TABLE public.clients (
     session_epoch integer DEFAULT 0 NOT NULL,
     failed_logins integer DEFAULT 0 NOT NULL,
     locked_until timestamp with time zone,
+    mamify_id character varying(64),
+    mamify_invite_code character varying(64) DEFAULT ''::character varying NOT NULL,
+    mamify_email_verified boolean DEFAULT false NOT NULL,
     CONSTRAINT ck_clients_loss_non_negative CHECK ((loss_cents >= 0))
 );
 
@@ -609,6 +612,13 @@ CREATE UNIQUE INDEX uq_clients_login_email ON public.clients USING btree (lower(
 
 
 --
+-- Name: uq_clients_mamify_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_clients_mamify_id ON public.clients USING btree (mamify_id) WHERE (mamify_id IS NOT NULL);
+
+
+--
 -- Name: uq_distributions_period_live; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -748,4 +758,4 @@ ALTER TABLE ONLY public.unit_assignments
 
 
 -- Versione Alembic, così l'app non prova a ricreare le tabelle all'avvio.
-INSERT INTO public.alembic_version (version_num) VALUES ('0003');
+INSERT INTO public.alembic_version (version_num) VALUES ('0004');

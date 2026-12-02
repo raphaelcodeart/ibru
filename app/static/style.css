@@ -1295,3 +1295,9 @@ input.mono-in { font-family: var(--mono); letter-spacing: .02em; }
 .wa-btn:hover { background: linear-gradient(180deg, #E4002B, #7A0018); }
 @media (prefers-reduced-motion: reduce) { .wa > summary { animation: none; } }
 @media (min-width: 961px) { .side-mini .side { z-index: 30; } }
+
+/* Accedi con Mamify */
+.mamify-btn { display: flex; align-items: center; justify-content: center; gap: .6rem; margin-top: 1.25rem; }
+.mamify-mark { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: .45rem;
+  background: #fff; color: var(--red); font-weight: 800; font-size: .95rem; line-height: 1; }
+.btn.register .mamify-mark { background: var(--red); color: #fff; }

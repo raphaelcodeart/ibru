@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Accesso amministratori{% endblock %}
+{% block main_class %}auth{% endblock %}
+{% block scripts %}<script src="/static/auth-bg.js?v=1" defer></script>{% endblock %}
+{% block content %}
+{% include "_auth_intro.html" %}
+<div class="auth-card">
+  <h2>Accesso amministratori</h2>
+  <p class="muted">Riservato allo staff IBRU. I clienti accedono con Mamify.</p>
+  {% if error %}<div class="error-box" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/login" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Email <input type="email" name="email" value="{{ email or '' }}" autocomplete="username" required autofocus></label>
+    <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="btn primary block" type="submit">Accedi</button>
+  </form>
+  <p class="auth-switch"><a href="/login">← Sei un cliente? Accedi con Mamify</a></p>
+</div>
+{% endblock %}

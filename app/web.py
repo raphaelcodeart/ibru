@@ -143,7 +143,8 @@ IDLE_SECONDS = {"uid": 60 * 60, "cid": 2 * 60 * 60}   # staff 1 h, clients 2 h o
 
 def session_token(account) -> str:
     key = get_settings().session_secret.encode()
-    msg = f"{type(account).__name__}|{account.id}|{account.password_hash}|{account.session_epoch or 0}".encode()
+    link = account.password_hash if isinstance(account, User) else account.mamify_id
+    msg = f"{type(account).__name__}|{account.id}|{link}|{account.session_epoch or 0}".encode()
     return hmac.new(key, msg, hashlib.sha256).hexdigest()[:32]
 
 
@@ -154,6 +155,11 @@ def start_session(request: Request, account) -> None:
     request.session[kind] = account.id
     request.session["tok"] = session_token(account)
     request.session["seen"] = int(time.time())
+    request.session["at"] = int(time.time())     # when the person really logged in
+
+
+def recently_logged_in(request: Request, seconds: int = 15 * 60) -> bool:
+    return int(time.time()) - int(request.session.get("at") or 0) <= seconds
 
 
 def refresh_session(request: Request, account) -> None:
@@ -162,7 +168,7 @@ def refresh_session(request: Request, account) -> None:
 
 
 def _check_session(request: Request, kind: str, account) -> bool:
-    if not account or not account.password_hash:
+    if not account or not (account.password_hash if isinstance(account, User) else account.can_login):
         return False
     if not hmac.compare_digest(str(request.session.get("tok", "")), session_token(account)):
         return False
