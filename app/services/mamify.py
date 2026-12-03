@@ -8,6 +8,7 @@ No password ever passes through IBRU.
 
 import base64
 import hashlib
+from dataclasses import dataclass
 import json
 import logging
 import secrets
@@ -23,7 +24,12 @@ TIMEOUT = 10
 
 
 class MamifyError(Exception):
-    """Something went wrong with Mamify: the message is safe to show."""
+    """Something went wrong with Mamify. `args[0]` is safe to show to the client;
+    `step` and `detail` are the technical side, kept in the activity log for the admin."""
+
+    def __init__(self, message: str, *, step: str = "", detail: str = ""):
+        super().__init__(message)
+        self.step, self.detail = step, detail
 
 
 def redirect_uri() -> str:
@@ -51,6 +57,12 @@ def authorize_url(state: str, challenge: str) -> str:
     return f"{get_settings().mamify_authorize_url}?{query}"
 
 
+class HttpRefused(MamifyError):
+    def __init__(self, message: str, *, step: str, status: int, body: str):
+        super().__init__(message, step=step, detail=f"HTTP {status}: {body[:300]}")
+        self.status, self.body = status, body
+
+
 def _call(req: urllib.request.Request, what: str) -> dict:
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
@@ -58,32 +70,45 @@ def _call(req: urllib.request.Request, what: str) -> dict:
     except urllib.error.HTTPError as exc:
         detail = exc.read(2000).decode("utf-8", "replace")
         log.warning("Mamify %s: HTTP %s %s", what, exc.code, detail[:300])
-        raise MamifyError("Mamify non ha confermato l'accesso: riprova") from None
+        raise HttpRefused("Mamify non ha confermato l'accesso: riprova", step=what, status=exc.code,
+                          body=detail) from None
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         log.warning("Mamify %s non raggiungibile: %s", what, exc)
-        raise MamifyError("Mamify al momento non risponde: riprova tra qualche minuto") from None
+        raise MamifyError("Mamify al momento non risponde: riprova tra qualche minuto", step=what,
+                          detail=f"non raggiungibile: {exc}") from None
     try:
         data = json.loads(body)
     except ValueError:
         log.warning("Mamify %s: risposta non JSON", what)
-        raise MamifyError("Risposta inattesa da Mamify: riprova") from None
+        raise MamifyError("Risposta inattesa da Mamify: riprova", step=what,
+                          detail="risposta non JSON: " + body[:200].decode("utf-8", "replace")) from None
     if not isinstance(data, dict):
-        raise MamifyError("Risposta inattesa da Mamify: riprova")
+        raise MamifyError("Risposta inattesa da Mamify: riprova", step=what, detail="risposta JSON non è un oggetto")
     return data
 
 
 def exchange_code(code: str, verifier: str) -> str:
-    form = urllib.parse.urlencode({
-        "grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri(),
-        "client_id": client_id(), "code_verifier": verifier,
-    }).encode()
-    req = urllib.request.Request(get_settings().mamify_token_url, data=form, method="POST", headers={
+    """Code -> access token. Standard OAuth wants a form; if Mamify refuses the format
+    itself (not the code), the same request is sent once more as JSON."""
+    fields = {"grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri(),
+              "client_id": client_id(), "code_verifier": verifier}
+    url = get_settings().mamify_token_url
+    form = urllib.request.Request(url, data=urllib.parse.urlencode(fields).encode(), method="POST", headers={
         "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"})
-    data = _call(req, "token")
+    try:
+        data = _call(form, "token")
+    except HttpRefused as exc:
+        if exc.status not in (400, 415, 422) or "invalid_grant" in exc.body:
+            raise
+        log.info("Mamify token: modulo rifiutato (%s), riprovo in JSON", exc.status)
+        as_json = urllib.request.Request(url, data=json.dumps(fields).encode(), method="POST", headers={
+            "Content-Type": "application/json", "Accept": "application/json"})
+        data = _call(as_json, "token")
     token = data.get("access_token")
     if not isinstance(token, str) or not token:
         log.warning("Mamify token: nessun access_token (campi: %s)", sorted(data))
-        raise MamifyError("Mamify non ha confermato l'accesso: riprova")
+        raise MamifyError("Mamify non ha confermato l'accesso: riprova", step="token",
+                          detail=f"nessun access_token; campi ricevuti: {sorted(data)}")
     return token
 
 
@@ -113,6 +138,7 @@ def parse_profile(data: dict) -> MamifyProfile:
         email_verified=_truthy(data.get("email_verified", data.get("email_confirmed", data.get("verified_email")))),
     )
     log.info("Mamify userinfo: campi ricevuti %s", sorted(data))   # names only, never the values
+    p.fields = sorted(data)
     return p
 
 
@@ -120,3 +146,40 @@ def fetch_profile(token: str) -> MamifyProfile:
     req = urllib.request.Request(get_settings().mamify_userinfo_url, headers={
         "Authorization": f"Bearer {token}", "Accept": "application/json"})
     return parse_profile(_call(req, "userinfo"))
+
+
+# --- diagnosis for the admin -------------------------------------------------
+
+@dataclass
+class Check:
+    ok: bool
+    title: str
+    detail: str
+    whose: str        # "mamify" | "ibru" | "rete" | ""
+
+
+def check_authorization() -> Check:
+    """Opens Mamify's login page exactly as a client would and reads the answer.
+    Writes nothing anywhere."""
+    state, _verifier, challenge = new_attempt()
+    req = urllib.request.Request(authorize_url(state, challenge), headers={"User-Agent": "IBRU-verifica",
+                                                                          "Accept": "text/html"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            status, body = resp.status, resp.read(200_000).decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        status, body = exc.code, exc.read(5000).decode("utf-8", "replace")
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return Check(False, "Mamify non raggiungibile", f"Il server di IBRU non riesce a contattare Mamify: {exc}", "rete")
+    low = body.lower()
+    if "non è autorizzata" in low or "non e' autorizzata" in low or "not authorized" in low:
+        return Check(False, "Mamify non ha ancora autorizzato IBRU",
+                     "La pagina di accesso di Mamify risponde «Questa applicazione non è autorizzata ad accedere "
+                     "con Mamify». Da parte di IBRU è tutto pronto: Mamify deve autorizzare la web app con i valori "
+                     "qui sotto.", "mamify")
+    if 'type="password"' in low or "type='password'" in low or "type=password" in low:
+        return Check(True, "Collegamento pronto",
+                     "La pagina di accesso di Mamify si apre e chiede email e password: i clienti possono entrare.", "")
+    text = " ".join(__import__("re").sub(r"<style.*?</style>|<script.*?</script>|<[^>]+>", " ", body,
+                                         flags=__import__("re").S).split())
+    return Check(False, f"Risposta inattesa da Mamify (HTTP {status})", text[:400] or "pagina vuota", "mamify")

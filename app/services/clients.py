@@ -192,6 +192,7 @@ class MamifyProfile:
     phone: str = ""
     invite_code: str = ""
     email_verified: bool = False
+    fields: list[str] = field(default_factory=list)   # names Mamify sent (diagnosis only)
 
 
 def mamify_login(db: Session, p: MamifyProfile, *, ip: str = "") -> tuple[Client, bool]:

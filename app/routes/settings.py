@@ -109,3 +109,31 @@ def audit_log(request: Request, page: str = "1", user: User = Depends(current_us
     page = min(max(1, int(page) if page.isdigit() and len(page) < 7 else 1), 100_000)
     rows = db.scalars(select(AuditLog).order_by(AuditLog.id.desc()).offset((page - 1) * 100).limit(101)).all()
     return render(request, "impostazioni/audit.html", user, rows=rows[:100], page=page, more=len(rows) > 100)
+
+
+@router.get("/impostazioni/mamify")
+def mamify_page(request: Request, verifica: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """State of "Accedi con Mamify": what to give Mamify, a live check, recent problems."""
+    from datetime import datetime
+
+    from app.config import get_settings
+    from app.services import mamify
+    from app.web import password_login_on
+    cfg = get_settings()
+    check = mamify.check_authorization() if verifica else None
+    events = db.scalars(select(AuditLog).where(AuditLog.action.in_(("mamify.errore",)))
+                        .order_by(AuditLog.id.desc()).limit(15)).all()
+    logins = db.scalars(select(AuditLog).where(AuditLog.action.in_(("accesso_cliente", "cliente.registrazione",
+                                                                     "cliente.collegato_mamify")))
+                        .order_by(AuditLog.id.desc()).limit(200)).all()
+    logins = [e for e in logins if (e.detail or {}).get("via") == "mamify" or e.action == "cliente.collegato_mamify"][:10]
+    last_ok = core.get_setting(db, "mamify_last_ok")
+    from app.models import Client
+    return render(request, "impostazioni/mamify.html", user, check=check, events=events, logins=logins,
+                  web_app=cfg.public_url.rstrip("/") + "/", client_id=mamify.client_id(),
+                  redirect_uri=mamify.redirect_uri(), authorize_url=cfg.mamify_authorize_url,
+                  token_url=cfg.mamify_token_url, userinfo_url=cfg.mamify_userinfo_url,
+                  last_ok=datetime.fromisoformat(last_ok) if last_ok else None,
+                  last_fields=core.get_setting(db, "mamify_last_fields"),
+                  linked=db.scalar(select(func.count()).select_from(Client).where(Client.mamify_id.is_not(None))) or 0,
+                  password_login=password_login_on())

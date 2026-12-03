@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Collegamento Mamify{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Collegamento Mamify</h1><p class="muted">I clienti entrano e si registrano solo con «Accedi con Mamify».</p></div>
+  <div><a class="btn primary" href="/impostazioni/mamify?verifica=1">Verifica adesso</a></div></div>
+
+{% if check %}
+<div class="flash {{ 'ok' if check.ok else 'err' }}" role="status">
+  <b>{{ check.title }}</b><br>{{ check.detail }}
+  {% if check.whose == 'mamify' %}<br><b>Cosa fare:</b> chiedi a Mamify di autorizzare la web app con i valori qui sotto.{% elif check.whose == 'rete' %}<br><b>Cosa fare:</b> riprova tra qualche minuto; se continua, il problema è di rete sul server.{% endif %}
+</div>
+{% else %}
+<div class="flash warn" role="status">Tocca «Verifica adesso»: IBRU apre la pagina di accesso di Mamify come farebbe un cliente e ti dice se funziona. Non scrive nulla.</div>
+{% endif %}
+
+<div class="grid two">
+  <section class="card">
+    <h2>Valori da dare a Mamify</h2>
+    <dl class="facts">
+      <dt>Web app autorizzata</dt><dd class="mono">{{ web_app }}</dd>
+      <dt>client_id</dt><dd class="mono">{{ client_id }}</dd>
+      <dt>redirect_uri</dt><dd class="mono">{{ redirect_uri }}</dd>
+      <dt>Metodo</dt><dd>OAuth 2.0, codice di autorizzazione con PKCE (S256), senza chiave API</dd>
+    </dl>
+    <p class="hint">In Mamify: Impostazioni › App › Accedi con Mamify › «Web app autorizzate», una per riga.</p>
+    <h2 style="margin-top:1.25rem">Indirizzi di Mamify usati</h2>
+    <dl class="facts">
+      <dt>Pagina di accesso</dt><dd class="mono small">{{ authorize_url }}</dd>
+      <dt>Scambio del codice</dt><dd class="mono small">{{ token_url }}</dd>
+      <dt>Dati del cliente</dt><dd class="mono small">{{ userinfo_url }}</dd>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>Stato</h2>
+    <dl class="facts">
+      <dt>Clienti collegati a Mamify</dt><dd>{{ linked|num }}</dd>
+      <dt>Ultimo accesso riuscito</dt><dd>{{ last_ok|dt if last_ok else 'nessuno ancora' }}</dd>
+      <dt>Dati ricevuti da Mamify</dt><dd class="mono small">{{ last_fields or '—' }}</dd>
+      <dt>Accesso con email e password</dt><dd>{{ 'acceso (anche questo)' if password_login else 'spento, nascosto (si riaccende con CLIENT_PASSWORD_LOGIN=true)' }}</dd>
+    </dl>
+    <h2 style="margin-top:1.25rem">Ultimi accessi con Mamify</h2>
+    {% if logins %}<table><thead><tr><th>Quando</th><th>Cosa</th><th>Cliente</th></tr></thead><tbody>
+      {% for e in logins %}<tr><td>{{ e.created_at|dt }}</td><td>{{ {'accesso_cliente': 'accesso', 'cliente.registrazione': 'nuova registrazione', 'cliente.collegato_mamify': 'collegato a scheda esistente'}[e.action] }}</td><td><a href="/clienti/{{ e.entity_id }}">scheda</a></td></tr>{% endfor %}
+    </tbody></table>{% else %}<p class="muted">Nessuno ancora.</p>{% endif %}
+  </section>
+</div>
+
+<section class="card" style="margin-top:1rem">
+  <h2>Ultimi problemi</h2>
+  {% if events %}<table><thead><tr><th>Quando</th><th>Passaggio</th><th>Dettaglio tecnico</th><th>Messaggio al cliente</th></tr></thead><tbody>
+    {% for e in events %}<tr><td>{{ e.created_at|dt }}</td><td>{{ {'authorize': 'pagina di accesso Mamify', 'token': 'scambio del codice', 'userinfo': 'dati del cliente', 'cliente': 'regole IBRU'}.get(e.detail.get('passo'), e.detail.get('passo')) }}</td><td class="mono small">{{ e.detail.get('dettaglio') }}</td><td>{{ e.detail.get('messaggio') }}</td></tr>{% endfor %}
+  </tbody></table>
+  <p class="hint">«Pagina di accesso», «scambio del codice» e «dati del cliente» sono risposte di Mamify. «Regole IBRU» sono rifiuti voluti (per esempio email non confermata su una scheda già esistente).</p>
+  {% else %}<p class="muted">Nessun problema registrato.</p>{% endif %}
+</section>
+{% endblock %}

@@ -393,3 +393,94 @@ def test_exports_neutralise_formulas(env):
     values = [cell.value for row in wb.active.iter_rows() for cell in row if isinstance(cell.value, str)]
     assert not any(v.startswith("=") for v in values)
     assert any(v.startswith("'=HYPERLINK") for v in values)
+
+
+# --- Mamify readiness -----------------------------------------------------------
+
+class _FakeResp:
+    def __init__(self, body: bytes, status: int = 200):
+        self.body, self.status = body, status
+
+    def read(self, n=-1):
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_mamify_check_tells_whose_problem_it_is(monkeypatch):
+    from app.services import mamify
+    pages = {"no": b"<h1>Accedi con Mamify</h1><div>Questa applicazione non \xc3\xa8 autorizzata ad accedere</div>",
+             "ok": b"<form><input type='email' name='email'><input type=\"password\" name='p'></form>",
+             "odd": b"<p>Manutenzione</p>"}
+    for key, whose, ok in [("no", "mamify", False), ("ok", "", True), ("odd", "mamify", False)]:
+        monkeypatch.setattr(mamify.urllib.request, "urlopen", lambda req, timeout, b=pages[key]: _FakeResp(b))
+        r = mamify.check_authorization()
+        assert (r.ok, r.whose) == (ok, whose), key
+
+    def down(req, timeout):
+        raise mamify.urllib.error.URLError("timeout")
+    monkeypatch.setattr(mamify.urllib.request, "urlopen", down)
+    assert mamify.check_authorization().whose == "rete"
+
+
+def test_token_exchange_retries_as_json_only_for_format_errors(monkeypatch):
+    import io
+    import json as js
+    from app.services import mamify
+    sent = []
+
+    def fake(req, timeout):
+        sent.append(req.get_header("Content-type"))
+        if len(sent) == 1:
+            raise mamify.urllib.error.HTTPError(req.full_url, 415, "x", {}, io.BytesIO(b'{"error":"unsupported"}'))
+        assert js.loads(req.data)["code_verifier"] == "v" * 50
+        return _FakeResp(b'{"access_token":"T"}')
+    monkeypatch.setattr(mamify.urllib.request, "urlopen", fake)
+    assert mamify.exchange_code("c", "v" * 50) == "T"
+    assert sent == ["application/x-www-form-urlencoded", "application/json"]
+
+    sent.clear()
+
+    def used(req, timeout):
+        sent.append(1)
+        raise mamify.urllib.error.HTTPError(req.full_url, 400, "x", {}, io.BytesIO(b'{"error":"invalid_grant"}'))
+    monkeypatch.setattr(mamify.urllib.request, "urlopen", used)
+    with pytest.raises(mamify.MamifyError) as exc:
+        mamify.exchange_code("c", "v" * 50)
+    assert len(sent) == 1 and exc.value.step == "token" and "invalid_grant" in exc.value.detail
+
+
+def test_mamify_problems_are_logged_and_shown_to_admin(env, monkeypatch):
+    db, a = env
+    from app.models import AuditLog
+    from app.services import mamify
+
+    def refused(code, verifier):
+        raise mamify.MamifyError("Mamify non ha confermato l'accesso: riprova", step="token",
+                                 detail='HTTP 401: {"error":"invalid_client"}')
+    c = _client()
+    state = re.search(r"state=([^&]+)", c.get("/accedi-mamify", follow_redirects=False).headers["location"]).group(1)
+    monkeypatch.setattr(mamify, "exchange_code", refused)
+    r = c.get(f"/auth/mamify/callback?code=x&state={state}", follow_redirects=False)
+    assert r.headers["location"] == "/login"
+    assert "non ha confermato" in c.get("/login").text
+    c.get("/auth/mamify/callback?error=unauthorized_client&error_description=app+non+in+elenco", follow_redirects=False)
+    logged = db.scalars(select(AuditLog).where(AuditLog.action == "mamify.errore").order_by(AuditLog.id)).all()
+    assert [e.detail["passo"] for e in logged] == ["token", "authorize"]
+    # a good login records which fields Mamify sent
+    from app.services import clients
+    prof = clients.MamifyProfile(mamify_id="m-alfa", fields=["email", "sub"])
+    assert _mamify(_client(), monkeypatch, prof).headers["location"] == "/area"
+
+    monkeypatch.setattr(mamify, "check_authorization",
+                        lambda: mamify.Check(False, "Mamify non ha ancora autorizzato IBRU", "x", "mamify"))
+    adm = _client()
+    _login(adm, "admin@test.it", ADMIN_PW)
+    page = adm.get("/impostazioni/mamify?verifica=1").text
+    assert "Mamify non ha ancora autorizzato IBRU" in page and "invalid_client" in page
+    assert "https://ibruapp.mamify.ai/auth/mamify/callback" in page and "email, sub" in page
+    assert "Collegamento Mamify" in adm.get("/impostazioni").text

@@ -7,9 +7,9 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.db import get_db, utcnow
 from app.services import clients as svc
-from app.services import mamify
+from app.services import core, mamify
 from app.web import client_ip, flash, login_throttled, redirect, safe_back, start_session
 
 router = APIRouter()
@@ -32,13 +32,24 @@ def _back_to_login(request: Request, message: str):
     return redirect("/login")
 
 
+def _log_problem(db: Session, ip: str, step: str, detail: str, shown: str) -> None:
+    """Keeps the technical reason in the activity log (Impostazioni > Collegamento Mamify)."""
+    db.rollback()
+    core.audit(db, None, "mamify.errore", "mamify", step, ip=ip, passo=step, dettaglio=detail[:500],
+               messaggio=shown)
+    db.commit()
+
+
 @router.get("/auth/mamify/callback")
-def callback(request: Request, code: str = "", state: str = "", error: str = "", db: Session = Depends(get_db)):
+def callback(request: Request, code: str = "", state: str = "", error: str = "", error_description: str = "",
+             db: Session = Depends(get_db)):
     attempt = request.session.pop("sso", None)
     ip = client_ip(request)
     if error:
-        return _back_to_login(request, "Accesso con Mamify annullato." if error == "access_denied"
-                              else "Mamify non ha completato l'accesso: riprova.")
+        shown = ("Accesso con Mamify annullato." if error == "access_denied"
+                 else "Mamify non ha completato l'accesso: riprova.")
+        _log_problem(db, ip, "authorize", f"{error[:100]}: {error_description[:300]}", shown)
+        return _back_to_login(request, shown)
     if (not isinstance(attempt, dict) or not state or not code
             or not secrets.compare_digest(str(attempt.get("state", "")), state)
             or time.time() - int(attempt.get("ts") or 0) > ATTEMPT_SECONDS):
@@ -48,9 +59,15 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "",
     try:
         profile = mamify.fetch_profile(mamify.exchange_code(code[:2000], attempt["verifier"]))
         client, created = svc.mamify_login(db, profile, ip=ip)
+        core.set_setting(db, "mamify_last_ok", utcnow().isoformat())
+        if profile.fields:
+            core.set_setting(db, "mamify_last_fields", ", ".join(profile.fields)[:1000])
         db.commit()
-    except (mamify.MamifyError, svc.ClientError) as exc:
-        db.rollback()
+    except mamify.MamifyError as exc:
+        _log_problem(db, ip, exc.step or "mamify", exc.detail, str(exc))
+        return _back_to_login(request, str(exc))
+    except svc.ClientError as exc:
+        _log_problem(db, ip, "cliente", "accesso rifiutato da IBRU", str(exc))
         return _back_to_login(request, str(exc))
     except IntegrityError:
         db.rollback()

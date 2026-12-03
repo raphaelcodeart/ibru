@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Impostazioni{% endblock %}
 {% block content %}
-<div class="head"><div><h1>Impostazioni</h1></div></div>
+<div class="head"><div><h1>Impostazioni</h1></div><div><a class="btn" href="/impostazioni/mamify">Collegamento Mamify</a></div></div>
 <div class="grid two">
   <form method="post" action="/impostazioni" class="card stack">
     <input type="hidden" name="csrf" value="{{ csrf }}">

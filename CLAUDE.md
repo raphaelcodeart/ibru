@@ -51,6 +51,9 @@ Seguire `docs/INSTALLAZIONE.md` nell'ordine. In sintesi:
   che l'email è confermata. Cambio IBAN solo entro 15 minuti da un accesso Mamify. Gli admin entrano da `/admin`
   con email e password (`python -m app.cli reset-password`). Sul lato Mamify l'indirizzo dell'app va in
   Impostazioni > App > Accedi con Mamify > "Web app autorizzate".
+  Diagnosi: pagina admin `/impostazioni/mamify` ("Verifica adesso" apre la pagina di accesso di Mamify come un
+  cliente e dice se il blocco è di Mamify, di rete o di IBRU; elenca gli errori `mamify.errore` del registro e
+  i campi ricevuti da userinfo all'ultimo accesso riuscito).
 - Il vecchio accesso dei clienti con email e password (modulo di registrazione, cambio password, reset dall'admin)
   è ancora nel codice ma **spento**: si riaccende con `CLIENT_PASSWORD_LOGIN=true` nel `.env` e
   `docker compose up -d`. Coperto da `test_old_email_password_login_can_be_switched_back_on`.
