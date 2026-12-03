@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     mamify_userinfo_url: str = "https://www.mamify.app/m/api/plugins/mamify/sso/userinfo"
     # Empty = the app's address with the final slash (what is written in Mamify).
     mamify_client_id: str = ""
+    # Old client login with email + password (registration form, password change, admin reset).
+    # Off: clients use only Mamify. Set CLIENT_PASSWORD_LOGIN=true in .env to switch it back on.
+    client_password_login: bool = False
 
 
 @lru_cache

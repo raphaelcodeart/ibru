@@ -1,13 +1,17 @@
 """Public registration and the client's own area."""
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import Client
+from app.routes.auth import hasher
 from app.services import clients as svc
-from app.services import portal, wallet
-from app.web import Page, client_ip, current_client, flash, recently_logged_in, redirect, render
+from app.services import core, portal, wallet
+from app.web import (Page, client_ip, current_client, flash, login_throttled, password_login_on, recently_logged_in,
+                     redirect, refresh_session, render, start_session)
 
 router = APIRouter()
 
@@ -16,7 +20,54 @@ router = APIRouter()
 def register_page(request: Request):
     if request.session.get("cid"):
         return redirect("/area")
-    return render(request, "registrati.html")
+    return render(request, "registrati.html", form={})
+
+
+def _password_login_required():
+    if not password_login_on():
+        raise HTTPException(404, "Pagina non trovata")
+
+
+REG_FIELDS = ("first_name", "last_name", "email", "phone")
+
+
+@router.post("/registrati", dependencies=[Depends(_password_login_required)])
+async def register(request: Request, db: Session = Depends(get_db)):
+    """Old registration with email + password (only with CLIENT_PASSWORD_LOGIN on)."""
+    form = await request.form()
+    ip = client_ip(request)
+    values = {f: str(form.get(f, "")) for f in REG_FIELDS}
+    password, confirm = str(form.get("password", "")), str(form.get("confirm", ""))
+
+    def fail(msg: str):
+        return render(request, "registrati.html", form=values, error=msg)
+
+    if form.get("website"):  # honeypot: humans never fill it
+        return redirect("/login")
+    if login_throttled(f"reg:{ip}", limit=5, window=3600):
+        return fail("Troppe registrazioni da questa connessione. Riprova più tardi.")
+    if len(password) > 256:
+        return fail("Password troppo lunga (massimo 256 caratteri)")
+    if len(password) < svc.MIN_PASSWORD:
+        return fail(f"La password deve avere almeno {svc.MIN_PASSWORD} caratteri")
+    if password != confirm:
+        return fail("Le due password non coincidono")
+    if form.get("privacy") != "1":
+        return fail("Per registrarti devi accettare il trattamento dei dati personali")
+    try:
+        client = svc.register(db, svc.ClientInput(**values), password_hash=hasher.hash(password), ip=ip)
+        db.commit()
+    except svc.ClientError as exc:
+        db.rollback()
+        return fail(str(exc))
+    except IntegrityError:
+        db.rollback()
+        if db.scalar(select(Client.id).where(func.lower(Client.email) == values["email"].strip().lower())):
+            return fail("Email già registrata: accedi con le tue credenziali")
+        return fail("Registrazione non riuscita per un conflitto momentaneo: riprova")
+    start_session(request, client)
+    flash(request, "Registrazione completata. Ti assegneremo le IBRU a breve.")
+    return redirect("/area")
 
 
 def _area(request: Request, db: Session, client: Client, template: str, section: str, **extra):
@@ -86,14 +137,21 @@ def area_profile(request: Request, client: Client = Depends(current_client), db:
 
 @router.post("/area/dati")
 def area_contacts(request: Request, phone: str = Form(""), iban: str = Form(""), tax_code: str = Form(""),
-                  client: Client = Depends(current_client), db: Session = Depends(get_db)):
+                  current: str = Form(""), client: Client = Depends(current_client), db: Session = Depends(get_db)):
     from app.services.calc import normalize_iban
     if normalize_iban(iban) != normalize_iban(client.iban or "") and not recently_logged_in(request):
         # The IBAN is where the money goes: whoever changes it must have just logged in
-        # with Mamify, not just hold an open session (a borrowed phone, a stolen cookie).
-        flash(request, "Per sicurezza, prima di cambiare l'IBAN accedi di nuovo con Mamify "
-                       "(pulsante «Conferma con Mamify» qui sotto).", "err")
-        return redirect("/area/profilo")
+        # (or, with the old password login on, type their password), not just hold an
+        # open session (a borrowed phone, a stolen cookie).
+        with_password = password_login_on() and client.password_hash
+        if with_password and login_throttled(f"iban:{client.id}", limit=5, window=900):
+            flash(request, "Troppi tentativi: riprova tra qualche minuto", "err")
+            return redirect("/area/profilo")
+        if not (with_password and current and hasher.verify(current[:256], client.password_hash)):
+            flash(request, "Per cambiare l'IBAN inserisci la tua password attuale" if with_password else
+                  "Per sicurezza, prima di cambiare l'IBAN accedi di nuovo con Mamify "
+                  "(pulsante «Conferma con Mamify» qui sotto).", "err")
+            return redirect("/area/profilo")
     try:
         changed = svc.update_own_contacts(db, client, phone=phone, iban=iban, tax_code=tax_code, ip=client_ip(request))
         db.commit()
@@ -102,4 +160,26 @@ def area_contacts(request: Request, phone: str = Form(""), iban: str = Form(""),
     except svc.ClientError as exc:
         db.rollback()
         flash(request, str(exc), "err")
+    return redirect("/area/profilo")
+
+
+@router.post("/area/password", dependencies=[Depends(_password_login_required)])
+def area_password(request: Request, current: str = Form(""), new: str = Form(""), confirm: str = Form(""),
+                  client: Client = Depends(current_client), db: Session = Depends(get_db)):
+    if not client.password_hash:
+        flash(request, "Accedi con Mamify: la password è quella del tuo account Mamify", "err")
+    elif login_throttled(f"pw:{client.id}", limit=5, window=900):
+        flash(request, "Troppi tentativi: riprova tra qualche minuto", "err")
+    elif not hasher.verify(current[:256], client.password_hash):
+        flash(request, "La password attuale non è corretta", "err")
+    elif len(new) < svc.MIN_PASSWORD or len(new) > 256:
+        flash(request, f"La nuova password deve avere almeno {svc.MIN_PASSWORD} caratteri", "err")
+    elif new != confirm:
+        flash(request, "Le due password non coincidono", "err")
+    else:
+        client.password_hash = hasher.hash(new)
+        core.audit(db, None, "cliente.password", "client", client.id, ip=client_ip(request))
+        db.commit()
+        refresh_session(request, client)
+        flash(request, "Password aggiornata")
     return redirect("/area/profilo")

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db, utcnow
 from app.models import Client, User
 from app.services import core
-from app.web import (client_ip, current_user, flash, login_throttled, redirect, refresh_session, render,
+from app.web import (client_ip, password_login_on, current_user, flash, login_throttled, redirect, refresh_session, render,
                      session_token, start_session)
 
 router = APIRouter()
@@ -42,21 +42,27 @@ LOCKED_ERROR = "Troppi tentativi su questo account: riprova tra qualche minuto."
 
 
 @router.post("/login")
-def login(request: Request, email: str = Form(""), password: str = Form(""), db: Session = Depends(get_db)):
-    """Email + password login, for administrators only (clients use Mamify)."""
+def login(request: Request, email: str = Form(""), password: str = Form(""), who: str = Form(""),
+          db: Session = Depends(get_db)):
+    """Email + password: administrators always; clients only if CLIENT_PASSWORD_LOGIN is on
+    (otherwise they use Mamify)."""
     ip = client_ip(request)
     email = email.strip().lower()[:254]
     password = password[:256]          # Argon2 on megabytes of input would be a cheap DoS
-    page = "login_staff.html"
+    clients_too = password_login_on()
+    page = "login.html" if who == "client" and clients_too else "login_staff.html"
     if login_throttled(ip):
         return render(request, page, error="Troppi tentativi. Riprova tra qualche minuto.", email=email)
     account = db.scalar(select(User).where(func.lower(User.email) == email)) if email else None
+    if account is None and email and clients_too:
+        account = db.scalar(select(Client).where(func.lower(Client.email) == email, Client.password_hash.is_not(None)))
+    is_staff = isinstance(account, User)
     now = utcnow()
     if account is not None and account.locked_until and account.locked_until > now:
         hasher.verify(password, _DUMMY)   # same timing as a real check
         return render(request, page, error=LOCKED_ERROR, email=email)
     ok = hasher.verify(password, account.password_hash) if account is not None else (hasher.verify(password, _DUMMY) and False)
-    if ok and not account.active:
+    if ok and is_staff and not account.active:
         ok = False
     if not ok:
         if account is not None:
@@ -64,16 +70,18 @@ def login(request: Request, email: str = Form(""), password: str = Form(""), db:
             if account.failed_logins >= MAX_FAILED:
                 account.locked_until = now + timedelta(minutes=LOCK_MINUTES)
                 account.failed_logins = 0
-            core.audit(db, account.id, "accesso.fallito", "user", account.id, ip=ip)
+            core.audit(db, account.id if is_staff else None, "accesso.fallito" if is_staff else "accesso_cliente.fallito",
+                       "user" if is_staff else "client", account.id, ip=ip)
             db.commit()
         return render(request, page, error=GENERIC_ERROR, email=email)
     account.failed_logins = 0
     account.locked_until = None
     account.last_login_at = now
-    core.audit(db, account.id, "accesso", "user", account.id, ip=ip)
+    core.audit(db, account.id if is_staff else None, "accesso" if is_staff else "accesso_cliente",
+               "user" if is_staff else "client", account.id, ip=ip)
     db.commit()
     start_session(request, account)
-    return redirect("/")
+    return redirect("/" if is_staff else "/area")
 
 
 @router.post("/logout")

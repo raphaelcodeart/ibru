@@ -101,7 +101,7 @@ class Client(Base):
 
     @property
     def can_login(self) -> bool:
-        return bool(self.mamify_id)
+        return bool(self.mamify_id or self.password_hash)
 
     @property
     def display_name(self) -> str:

@@ -7,7 +7,7 @@ from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.db import get_db, utcnow
 from app.models import AuditLog, Client, DistributionLine, Distribution, LedgerEntry, Payout, UnitAssignment, User
 from app.services import clients as svc
 from app.services import core, payouts, wallet
@@ -258,6 +258,27 @@ def adjust(client_id: int, request: Request, units: str = Form("0"), reason: str
     except svc.ClientError as exc:
         db.rollback()
         flash(request, str(exc), "err")
+    return redirect(f"/clienti/{c.id}")
+
+
+@router.post("/{client_id}/password")
+def set_client_password(client_id: int, request: Request, new: str = Form(""), user: User = Depends(admin_user),
+                        db: Session = Depends(get_db)):
+    """Old email + password access: only with CLIENT_PASSWORD_LOGIN on."""
+    from app.routes.auth import hasher
+    from app.web import password_login_on
+    c = _get(db, client_id)
+    if not password_login_on():
+        flash(request, "L'accesso con email e password è spento: i clienti entrano con Mamify", "err")
+    elif len(new) < svc.MIN_PASSWORD or len(new) > 256:
+        flash(request, f"La password deve avere tra {svc.MIN_PASSWORD} e 256 caratteri", "err")
+    else:
+        c.password_hash = hasher.hash(new)
+        c.registered_at = c.registered_at or utcnow()
+        c.failed_logins, c.locked_until = 0, None   # the admin's reset also unlocks the account
+        core.audit(db, user.id, "cliente.password_reimpostata", "client", c.id, ip=client_ip(request))
+        db.commit()
+        flash(request, "Nuova password impostata: comunicala al cliente")
     return redirect(f"/clienti/{c.id}")
 
 

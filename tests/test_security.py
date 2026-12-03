@@ -178,9 +178,58 @@ def test_mamify_profile_parsing():
 
 def test_old_password_pages_are_gone(env):
     c = _client()
-    assert c.post("/registrati", data={"first_name": "x"}).status_code in (400, 405)
+    assert c.post("/registrati", data={"first_name": "x"}).status_code in (400, 404, 405)
+    assert c.post("/registrati", data={"csrf": _csrf(c), "first_name": "x"}).status_code == 404
+    assert 'name="password"' not in c.get("/login").text and 'name="password"' not in c.get("/registrati").text
     assert c.post("/area/password", data={"new": "x"}).status_code in (400, 404, 405)
     assert _login(c, "alfa@test.it", "qualsiasi-password").status_code == 200   # clients cannot use /login
+
+
+def test_old_email_password_login_can_be_switched_back_on(env, monkeypatch):
+    """CLIENT_PASSWORD_LOGIN=true brings back registration, login and password change by email."""
+    db, a = env
+    from app.config import get_settings
+    from app.models import Client
+    monkeypatch.setattr(get_settings(), "client_password_login", True)
+    c = _client()
+    assert 'name="password"' in c.get("/login").text and 'name="password"' in c.get("/registrati").text
+    tok = _csrf(c, "/registrati")
+    base = {"csrf": tok, "first_name": "Mario", "last_name": "Rossi", "email": "mario@test.it", "phone": "333",
+            "password": "password-lunga-1", "confirm": "password-lunga-1", "privacy": "1"}
+    r = c.post("/registrati", data=base | {"last_name": "R" * 5000})
+    assert r.status_code == 200 and "massimo 100 caratteri" in r.text
+    r = c.post("/registrati", data=base | {"password": "x" * 300, "confirm": "x" * 300})
+    assert "troppo lunga" in r.text
+    r = c.post("/registrati", data=base, follow_redirects=False)
+    assert r.headers["location"] == "/area"
+    mario = db.scalar(select(Client).where(Client.email == "mario@test.it"))
+    assert mario.can_login and mario.mamify_id is None
+    c2 = _client()
+    r = c2.post("/login", data={"csrf": _csrf(c2, "/login"), "who": "client", "email": "mario@test.it",
+                                "password": "password-lunga-1"}, follow_redirects=False)
+    assert r.headers["location"] == "/area"
+    assert "Cambia password" in c2.get("/area/profilo").text
+    # wrong password: shown on the client page, and 5 errors lock the account
+    c3 = _client()
+    for _ in range(5):
+        r = c3.post("/login", data={"csrf": _csrf(c3, "/login"), "who": "client", "email": "mario@test.it",
+                                    "password": "sbagliata"})
+        assert "non corretti" in r.text
+    r = c3.post("/login", data={"csrf": _csrf(c3, "/login"), "who": "client", "email": "mario@test.it",
+                                "password": "password-lunga-1"})
+    assert "Troppi tentativi" in r.text
+    # the admin can give an email + password access to a client (also one that uses Mamify)
+    c4 = _client()
+    _login(c4, "admin@test.it", ADMIN_PW)
+    c4.post(f"/clienti/{a.id}/password", data={"csrf": _csrf(c4, f"/clienti/{a.id}"), "new": "nuova-password-1"})
+    db.refresh(a)
+    assert a.password_hash and a.mamify_id == "m-alfa"
+    # switched off again: the same password no longer opens anything
+    monkeypatch.setattr(get_settings(), "client_password_login", False)
+    c5 = _client()
+    r = c5.post("/login", data={"csrf": _csrf(c5), "email": "mario@test.it", "password": "password-lunga-1"},
+                follow_redirects=False)
+    assert r.status_code == 200 and "non corretti" in r.text
 
 
 def test_csrf_is_required(env):

@@ -62,6 +62,14 @@ templates.env.filters.update(euro=format_euro, unitv=format_unit_value, iban=for
 templates.env.globals["app_name"] = get_settings().app_name
 
 
+def password_login_on() -> bool:
+    """The old email + password login for clients (kept, off by default: CLIENT_PASSWORD_LOGIN)."""
+    return bool(get_settings().client_password_login)
+
+
+templates.env.globals["password_login_on"] = password_login_on
+
+
 class Page:
     """In-memory pagination for any list, with links that keep the other query
     parameters (filters, other lists' pages) and jump back to `anchor`."""
@@ -143,7 +151,7 @@ IDLE_SECONDS = {"uid": 60 * 60, "cid": 2 * 60 * 60}   # staff 1 h, clients 2 h o
 
 def session_token(account) -> str:
     key = get_settings().session_secret.encode()
-    link = account.password_hash if isinstance(account, User) else account.mamify_id
+    link = account.password_hash if isinstance(account, User) else f"{account.mamify_id}|{account.password_hash}"
     msg = f"{type(account).__name__}|{account.id}|{link}|{account.session_epoch or 0}".encode()
     return hmac.new(key, msg, hashlib.sha256).hexdigest()[:32]
 

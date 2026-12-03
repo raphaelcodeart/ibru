@@ -148,6 +148,38 @@ def adjust_units(db: Session, client: Client, *, units: int, reason: str, user_i
     core.audit(db, user_id, "ibru.rettifica", "client", client.id, ip=ip, ibru=units, motivo=reason)
 
 
+# --- self-registration with email + password (old way, off unless CLIENT_PASSWORD_LOGIN) ---
+
+MIN_PASSWORD = 10
+
+
+def register(db: Session, data: ClientInput, *, password_hash: str, ip: str = "") -> Client:
+    """A person signs up from the public form. They start with 0 IBRU: an
+    administrator assigns them later."""
+    data.clean()
+    if not data.first_name or not data.last_name:
+        data.errors.append("Inserisci nome e cognome")
+    if not data.email:
+        data.errors.append("Inserisci l'email")
+    if data.errors:
+        raise ClientError("; ".join(dict.fromkeys(data.errors)))
+    if db.scalar(select(User.id).where(func.lower(User.email) == data.email)):
+        raise ClientError("Questa email non può essere usata per la registrazione")
+    dup = find_duplicate(db, data)
+    if dup and dup.can_login:
+        raise ClientError("Email già registrata: accedi con le tue credenziali")
+    if dup:
+        raise ClientError("Risulti già tra i nostri clienti: contatta l'amministratore per attivare l'accesso")
+    now = utcnow()
+    client = Client(code=core.next_client_code(db), loss_cents=0, password_hash=password_hash,
+                    registered_at=now, **{f: getattr(data, f) for f in FIELDS})
+    db.add(client)
+    db.flush()
+    core.audit(db, None, "cliente.registrazione", "client", client.id, ip=ip, codice=client.code,
+               email=client.email)
+    return client
+
+
 # --- "Accedi con Mamify" ------------------------------------------------------
 
 @dataclass
@@ -259,7 +291,7 @@ def pending_query():
     """Registered clients still waiting for their IBRU."""
     with_units = (select(UnitAssignment.client_id).group_by(UnitAssignment.client_id)
                   .having(func.sum(UnitAssignment.units) > 0))
-    return select(Client).where(Client.mamify_id.is_not(None), Client.active.is_(True),
+    return select(Client).where(or_(Client.mamify_id.is_not(None), Client.password_hash.is_not(None)), Client.active.is_(True),
                                 Client.id.not_in(with_units))
 
 

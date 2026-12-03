@@ -51,5 +51,8 @@ Seguire `docs/INSTALLAZIONE.md` nell'ordine. In sintesi:
   che l'email è confermata. Cambio IBAN solo entro 15 minuti da un accesso Mamify. Gli admin entrano da `/admin`
   con email e password (`python -m app.cli reset-password`). Sul lato Mamify l'indirizzo dell'app va in
   Impostazioni > App > Accedi con Mamify > "Web app autorizzate".
+- Il vecchio accesso dei clienti con email e password (modulo di registrazione, cambio password, reset dall'admin)
+  è ancora nel codice ma **spento**: si riaccende con `CLIENT_PASSWORD_LOGIN=true` nel `.env` e
+  `docker compose up -d`. Coperto da `test_old_email_password_login_can_be_switched_back_on`.
 - Non c'è un server di posta: l'app non manda email.
 - Su git non vanno mai `.env`, `backups/` o dump con dati veri. `db/schema.sql` contiene solo la struttura.

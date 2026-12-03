@@ -37,6 +37,10 @@
       <label>IBAN per ricevere i pagamenti <span class="hint">facoltativo, ma serve per ricevere i bonifici</span>
         <input name="iban" value="{{ client.iban|iban if client.iban else '' }}" autocomplete="off" maxlength="42" class="upper mono-in" placeholder="IT60 X054 2811 1010 0000 0123 456"></label>
       {% if not client.iban %}<p class="hint warn-txt" style="margin:0">Senza IBAN non possiamo inviarti i bonifici: aggiungilo quando vuoi.</p>{% endif %}
+      {% if password_login_on() and client.password_hash and not fresh_login %}
+      <label>Password attuale <span class="hint">serve solo se cambi l'IBAN</span>
+        <input type="password" name="current" autocomplete="current-password" maxlength="256"></label>
+      {% endif %}
       <div><button class="btn primary">Salva</button></div>
     </form>
     <p class="hint" style="margin:1rem 0 0">Per cambiare nome o email contatta l'amministratore. Ogni cambio di IBAN viene registrato per sicurezza.</p>
@@ -48,7 +52,19 @@
       <dt>Email Mamify</dt><dd>{{ 'confermata' if client.mamify_email_verified else 'non ancora confermata' }}</dd>
       {% if client.last_login_at %}<dt>Ultimo accesso</dt><dd>{{ client.last_login_at|dt }}</dd>{% endif %}
     </dl>
+    {% if password_login_on() and client.password_hash %}
+    <h2 style="margin-top:1.5rem">Cambia password</h2>
+    <p class="hint">Password per l'accesso con email (se accedi con Mamify vale quella di Mamify).</p>
+    <form method="post" action="/area/password" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Password attuale <input type="password" name="current" autocomplete="current-password" required></label>
+      <label>Nuova password <span class="hint">almeno 10 caratteri</span><input type="password" name="new" minlength="10" autocomplete="new-password" required></label>
+      <label>Ripeti nuova password <input type="password" name="confirm" minlength="10" autocomplete="new-password" required></label>
+      <div><button class="btn">Aggiorna password</button></div>
+    </form>
+    {% else %}
     <p class="hint">La password è quella di Mamify: per cambiarla vai su Mamify.</p>
+    {% endif %}
     <p class="hint">Per cambiare l'IBAN devi aver fatto l'accesso negli ultimi 15 minuti.{% if not fresh_login %} Prima conferma con Mamify, poi torna qui e salva.{% endif %}</p>
     {% if not fresh_login %}{% set label = "Conferma con Mamify" %}{% set next = "/area/profilo" %}{% include "_mamify_button.html" %}{% endif %}
   </section>
