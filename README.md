@@ -3,7 +3,8 @@
 Gestione del **revenue sharing IBRU**: IBRU assegnate gratuitamente ai clienti che hanno
 subito perdite con TenTrade, e distribuzione mensile degli utili.
 
-- I clienti entrano e si registrano solo con "Accedi/Registrati con Mamify" (/login, /registrati):
+- I clienti entrano solo con un pulsante "Entra con Mamify" su /login (la prima volta l'account IBRU si crea da
+  solo; /registrati rimanda a /login):
   IBRU riceve da Mamify nome, cognome, email, telefono e codice invito (salvati nella scheda cliente).
   Il vecchio accesso con email e password è nascosto ma pronto: CLIENT_PASSWORD_LOGIN=true nel .env.
   I nuovi partono

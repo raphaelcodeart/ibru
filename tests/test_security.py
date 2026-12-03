@@ -484,3 +484,11 @@ def test_mamify_problems_are_logged_and_shown_to_admin(env, monkeypatch):
     assert "Mamify non ha ancora autorizzato IBRU" in page and "invalid_client" in page
     assert "https://ibruapp.mamify.ai/auth/mamify/callback" in page and "email, sub" in page
     assert "Collegamento Mamify" in adm.get("/impostazioni").text
+
+
+def test_one_button_and_registrati_goes_to_login(env):
+    c = _client()
+    page = c.get("/login").text
+    assert page.count('href="/accedi-mamify') == 1 and "Entra con Mamify" in page and "Prima volta?" in page
+    r = c.get("/registrati", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/login"

@@ -53,7 +53,7 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "",
     if (not isinstance(attempt, dict) or not state or not code
             or not secrets.compare_digest(str(attempt.get("state", "")), state)
             or time.time() - int(attempt.get("ts") or 0) > ATTEMPT_SECONDS):
-        return _back_to_login(request, "Accesso scaduto o non valido: tocca di nuovo «Accedi con Mamify».")
+        return _back_to_login(request, "Accesso scaduto o non valido: tocca di nuovo «Entra con Mamify».")
     if login_throttled(f"sso:{ip}", limit=20, window=300):
         return _back_to_login(request, "Troppi tentativi. Riprova tra qualche minuto.")
     try:

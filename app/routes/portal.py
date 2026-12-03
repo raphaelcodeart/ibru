@@ -18,8 +18,12 @@ router = APIRouter()
 
 @router.get("/registrati")
 def register_page(request: Request):
+    """With Mamify there is nothing separate to do: the first "Entra con Mamify" creates
+    the account. The form page exists only with the old password login switched on."""
     if request.session.get("cid"):
         return redirect("/area")
+    if not password_login_on():
+        return redirect("/login")
     return render(request, "registrati.html", form={})
 
 
@@ -167,7 +171,7 @@ def area_contacts(request: Request, phone: str = Form(""), iban: str = Form(""),
 def area_password(request: Request, current: str = Form(""), new: str = Form(""), confirm: str = Form(""),
                   client: Client = Depends(current_client), db: Session = Depends(get_db)):
     if not client.password_hash:
-        flash(request, "Accedi con Mamify: la password è quella del tuo account Mamify", "err")
+        flash(request, "Entri con Mamify: la password è quella del tuo account Mamify", "err")
     elif login_throttled(f"pw:{client.id}", limit=5, window=900):
         flash(request, "Troppi tentativi: riprova tra qualche minuto", "err")
     elif not hasher.verify(current[:256], client.password_hash):
